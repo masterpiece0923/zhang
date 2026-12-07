@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151513" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script src="config.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<title>帳</title>
+<style>
+  :root{
+    --bg:#f6f5f1; --card:#ffffff; --ink:#1d1d1b; --muted:#6b6a65; --line:#e6e3dc;
+    --accent:#2f6f5e; --accent-ink:#ffffff; --warn:#b3412e; --out:#9b4a2f;
+    --c1:#2f6f5e; --c2:#d08a2c; --c3:#4f6fb0; --c4:#b5546c; --c5:#7a8a3a; --c6:#6f6a8f; --c7:#8a7f73;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#151513; --card:#1f1f1c; --ink:#f1efe9; --muted:#a3a097; --line:#33322e;
+      --accent:#5fb39b; --accent-ink:#0f1f1a; --warn:#e07a66; --out:#e39a7f;
+      --c1:#5fb39b; --c2:#e0a656; --c3:#7f9ce0; --c4:#d9809a; --c5:#a9ba63; --c6:#a8a2d6; --c7:#b0a596;
+    }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;
+    -webkit-font-smoothing:antialiased}
+  main{max-width:440px;margin:0 auto;padding:0 16px 40px}
+  header{display:flex;justify-content:space-between;align-items:baseline;padding:20px 0 12px}
+  h1{font-size:20px;margin:0;font-weight:700;letter-spacing:.02em}
+  .sync{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:12px;color:var(--muted);background:none;
+    border:1px solid var(--line);border-radius:99px;padding:5px 10px;cursor:pointer;min-height:30px}
+  .sync i{width:7px;height:7px;border-radius:50%;background:var(--muted)}
+  .sync[data-s="ok"] i{background:var(--accent)}
+  .sync[data-s="loading"] i{animation:blink 1s ease-in-out infinite}
+  .sync[data-s="err"] i{background:var(--warn)}
+  @keyframes blink{50%{opacity:.25}}
+  .banner{border-radius:14px;padding:12px 14px;margin-bottom:14px;font-size:13px;line-height:1.55;
+    background:color-mix(in srgb,var(--warn) 10%,var(--card));border:1px solid color-mix(in srgb,var(--warn) 35%,var(--line))}
+  .banner.soft{background:var(--card);border-color:var(--line);color:var(--muted)}
+  .banner button{margin-top:8px;font:inherit;font-size:13px;font-weight:600;border:0;border-radius:8px;padding:8px 12px;
+    background:var(--accent);color:var(--accent-ink);cursor:pointer}
+  .banner[hidden]{display:none}
+
+  /* 分頁切換 */
+  /* 頁面指示（左右滑動切換，不用切換列） */
+  .pager{display:flex;align-items:center;justify-content:space-between;margin:0 2px 12px;min-height:22px}
+  .pname{font-size:14px;font-weight:600}
+  .dots{display:flex;gap:6px;align-items:center}
+  .dots button{width:7px;height:7px;border-radius:99px;border:0;padding:0;background:var(--line);cursor:pointer;
+    transition:width .25s ease, background .25s ease}
+  .dots button.on{width:20px;background:var(--ink)}
+  .swipehint{font-size:12px;color:var(--muted);transition:opacity .4s}
+  .swipehint.off{opacity:0}
+  main{touch-action:pan-y}
+  body.dragging{-webkit-user-select:none;user-select:none}
+  .page{display:none}
+  .page.on{display:block}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px}
+  .label{font-size:13px;color:var(--muted);margin:0 0 4px}
+  .balance{font-size:36px;font-weight:700;font-variant-numeric:tabular-nums;margin:0;letter-spacing:-.01em;transition:color .3s}
+  .balance.neg{color:var(--warn)}
+  .balance.up{color:var(--accent)}
+  .balance.down{color:var(--out)}
+  .sub{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;font-size:13px;color:var(--muted)}
+  .sub b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+  h2{font-size:15px;margin:0 0 6px;font-weight:600}
+  .desc{font-size:12px;color:var(--muted);margin:0 0 10px}
+
+  /* 金額輸入（增加資金／領錢共用） */
+  .add{display:flex;gap:8px;margin-top:14px}
+  .add input,.noteIn{min-width:0;font:inherit;font-size:16px;padding:11px 12px;border-radius:10px;
+    border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+  .add input{flex:1}
+  .noteIn{width:100%;margin-top:8px;padding:10px 12px}
+  .add input:focus,.noteIn:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .add input.bad{outline:2px solid var(--warn);outline-offset:1px}
+  .add button{font:inherit;font-size:15px;font-weight:600;border:0;border-radius:10px;padding:0 18px;
+    background:var(--accent);color:var(--accent-ink);cursor:pointer;white-space:nowrap}
+  .add button.outBtn{background:var(--out);color:#fff}
+  @media (prefers-color-scheme: dark){ .add button.outBtn{color:#1d1d1b} }
+  .add button:active,.quick button:active{transform:scale(.96)}
+  .quick{display:flex;gap:6px;margin-top:8px}
+  .quick button{flex:1;font:inherit;font-size:13px;font-weight:600;padding:8px 0;border-radius:99px;cursor:pointer;
+    border:1px solid var(--line);background:transparent;color:var(--accent);font-variant-numeric:tabular-nums}
+  .quick.out button{color:var(--out)}
+  .hint{font-size:12px;color:var(--muted);margin:8px 0 0;min-height:1em}
+  .hint.err{color:var(--warn)}
+  .hint a{color:var(--accent);font-weight:600;cursor:pointer;text-decoration:underline}
+
+  /* 圖表區 */
+  .chead{display:flex;justify-content:space-between;align-items:baseline}
+  .chint{font-size:12px;color:var(--muted)}
+  .chartwrap{position:relative;height:262px;margin:6px 0 0;cursor:pointer;
+    -webkit-tap-highlight-color:transparent;border-radius:12px}
+  .chartwrap:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+  .chartwrap svg{position:absolute;top:6px;transition:opacity .3s ease, transform .3s ease}
+  #donut{left:0;width:100%;overflow:visible}
+  #bars{left:0;width:100%}
+  .chartwrap[data-mode="donut"] #bars,
+  .chartwrap[data-mode="bars"]  #donut{opacity:0;transform:scale(.94);pointer-events:none}
+  .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    pointer-events:none;transition:opacity .25s}
+  .chartwrap[data-mode="bars"] .center{opacity:0}
+  .center .n{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+  .center .t{font-size:11px;color:var(--muted)}
+  .nodata{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-size:13px;color:var(--muted)}
+  .chartwrap.empty .nodata{display:flex}
+  .chartwrap.empty svg,.chartwrap.empty .center{visibility:hidden}
+
+  /* 動畫初始狀態（未進入畫面前隱藏），.shown = 直接顯示完成狀態 */
+  #bars rect.b{transform-box:fill-box;transform-origin:50% 100%;transform:scaleY(0)}
+  #bars text.v{opacity:0}
+  #bars.shown rect.b{transform:none}
+  #bars.shown text.v{opacity:1}
+  #donut.shown .sweep{stroke-dashoffset:0 !important}
+  #donut .callout{opacity:0}
+  #donut.shown .callout{opacity:1}
+
+  /* 收支明細 */
+  .sum3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+  .sum3 .k{font-size:12px;color:var(--muted)}
+  .sum3 .v{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+  .sum3 .in{color:var(--accent)} .sum3 .outv{color:var(--out)}
+  .filters{display:flex;gap:6px;margin:0 0 12px}
+  .filters button{font:inherit;font-size:13px;font-weight:600;padding:7px 14px;border-radius:99px;cursor:pointer;
+    border:1px solid var(--line);background:var(--card);color:var(--muted)}
+  .filters button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+  .day{margin-bottom:14px}
+  .dhead{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);padding:0 4px 6px;font-variant-numeric:tabular-nums}
+  .txcard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:2px 14px}
+  .tx{display:grid;grid-template-columns:34px 1fr auto auto;gap:10px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
+  .tx:first-child{border-top:0}
+  .tx.new{animation:pop .6s ease}
+  @keyframes pop{from{background:color-mix(in srgb,var(--accent) 16%,transparent)}to{background:transparent}}
+  .ico{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700}
+  .tt{min-width:0}
+  .tt .a{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tt .b{font-size:12px;color:var(--muted);margin-top:2px}
+  .amt{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+  .amt.in{color:var(--accent)} .amt.outv{color:var(--ink)}
+  .del{width:28px;height:28px;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:17px;line-height:1;cursor:pointer}
+  .del:hover,.del:focus-visible{background:var(--bg);color:var(--warn)}
+  .nodel{width:28px}
+  .empty{font-size:13px;color:var(--muted);text-align:center;padding:30px 0}
+  /* 由下往上飛入 */
+  /* 外框 .fly 不動（用來判斷是否完整在畫面內），裡面的內容做淡入淡出 */
+  .fly > *{opacity:0;transform:translateY(var(--from,48px)) scale(.98);
+    transition:opacity .3s ease, transform .4s ease}
+  .fly.in > *{opacity:1;transform:none;
+    transition:transform .65s cubic-bezier(.18,.9,.25,1.08) var(--d,0ms), opacity .45s ease var(--d,0ms)}
+  .fly.now > *{transition:none !important}
+
+  .toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,160%);display:flex;gap:14px;align-items:center;
+    background:var(--ink);color:var(--bg);font-size:14px;padding:10px 12px 10px 16px;border-radius:12px;
+    box-shadow:0 6px 20px rgba(0,0,0,.18);transition:transform .25s ease,visibility 0s .25s;z-index:9;max-width:calc(100% - 32px);visibility:hidden}
+  .toast.on{transform:translate(-50%,0);visibility:visible;transition:transform .25s ease}
+  .toast span{white-space:nowrap}
+  .toast button{white-space:nowrap;font:inherit;font-weight:700;color:#8fd3bf;background:none;border:0;cursor:pointer;padding:4px 6px}
+  @media (prefers-color-scheme: dark){ .toast button{color:#2f6f5e} }
+  .note{font-size:12px;color:var(--muted);text-align:center;margin-top:6px;line-height:1.6}
+  .install{display:flex;justify-content:center;gap:8px;margin:4px 0 8px}
+  .install button{font:inherit;font-size:14px;font-weight:600;border:1px solid var(--line);background:var(--card);color:var(--ink);
+    border-radius:99px;padding:10px 18px;min-height:44px;cursor:pointer}
+  .install[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">帳</h1>
+    <button type="button" class="sync" id="sync" data-s="loading" aria-label="重新讀取日曆"><i></i><span id="syncTxt">準備中…</span></button>
+  </header>
+
+  <div class="pager">
+    <span class="pname" id="pname">總覽</span>
+    <span class="swipehint" id="swipeHint">← 左右滑動切換頁面 →</span>
+    <span class="dots" id="dots" role="tablist">
+      <button type="button" class="on" data-page="0" aria-label="總覽" aria-selected="true"></button>
+      <button type="button" data-page="1" aria-label="收支明細" aria-selected="false"></button>
+    </span>
+  </div>
+
+  <!-- ================= 總覽 ================= -->
+  <div class="page on" id="page0" role="tabpanel">
+    <div class="banner" id="calBanner" hidden><div id="calMsg"></div><button type="button" id="calAct" hidden>連接 Google 日曆</button></div>
+    <section class="card">
+      <p class="label">目前剩餘金額</p>
+      <p class="balance" id="balance">NT$0</p>
+      <div class="sub">
+        <span>總資金 <b id="funds">NT$0</b></span>
+        <span>已消費 <b id="spent">NT$0</b></span>
+        <span>已領錢 <b id="cash">NT$0</b></span>
+      </div>
+      <div class="add">
+        <input id="inAmt" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done"
+          placeholder="輸入增加的資金" aria-label="增加資金金額">
+        <button type="button" id="inBtn">＋ 加入</button>
+      </div>
+      <div class="quick" id="inQuick">
+        <button type="button" data-q="100">+100</button>
+        <button type="button" data-q="500">+500</button>
+        <button type="button" data-q="1000">+1,000</button>
+        <button type="button" data-q="5000">+5,000</button>
+      </div>
+      <input id="inNote" class="noteIn" type="text" maxlength="20" enterkeyhint="done"
+        placeholder="備註（選填，例如：薪水、零用錢）" aria-label="資金備註">
+      <p class="hint" id="inHint"></p>
+    </section>
+
+    <section class="card">
+      <div class="chead">
+        <h2 id="ctitle">消費佔比</h2>
+        <span class="chint" id="chint">點圖切換長條圖</span>
+      </div>
+      <div class="chartwrap" id="chart" data-mode="donut" role="button" tabindex="0" aria-label="消費圖表，點擊切換圓環圖與長條圖">
+        <svg id="donut" height="250" viewBox="0 0 360 250" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
+        <svg id="bars" height="250" viewBox="0 0 320 230" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
+        <div class="center"><span class="n" id="cTotal">NT$0</span><span class="t">本月支出</span></div>
+        <div class="nodata" id="nodata">讀取日曆中…</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>🏧 領錢</h2>
+      <p class="desc">領出來的現金系統看不到，在這裡記一筆，會從剩餘金額扣掉。</p>
+      <div class="add">
+        <input id="outAmt" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done"
+          placeholder="輸入領出的金額" aria-label="領錢金額">
+        <button type="button" id="outBtn" class="outBtn">－ 領錢</button>
+      </div>
+      <div class="quick out" id="outQuick">
+        <button type="button" data-q="500">+500</button>
+        <button type="button" data-q="1000">+1,000</button>
+        <button type="button" data-q="2000">+2,000</button>
+        <button type="button" data-q="3000">+3,000</button>
+      </div>
+      <input id="outNote" class="noteIn" type="text" maxlength="20" enterkeyhint="done"
+        placeholder="備註（選填，例如：ATM、郵局）" aria-label="領錢備註">
+      <p class="hint" id="outHint"></p>
+    </section>
+
+    <div class="install" id="backupBox">
+      <button type="button" id="exportBtn">匯出備份</button>
+      <button type="button" id="importBtn">匯入備份</button>
+      <input type="file" id="importFile" accept="application/json,.json" hidden>
+    </div>
+    <p class="note" id="footNote">消費來自你 Google 日曆的「💰 記帳」事件（只讀取）；資金和領錢存在這支手機裡，記得偶爾匯出備份。</p>
+  </div>
+
+  <!-- ================= 收支明細 ================= -->
+  <div class="page" id="page1" role="tabpanel">
+    <div class="fly" id="sumCard"><section class="card">
+      <div class="sum3">
+        <div><div class="k">本月收入</div><div class="v in" id="sIn">NT$0</div></div>
+        <div><div class="k">本月支出</div><div class="v outv" id="sOut">NT$0</div></div>
+        <div><div class="k">本月結餘</div><div class="v" id="sBal">NT$0</div></div>
+      </div>
+    </section></div>
+    <div class="fly" id="filtersWrap"><div class="filters" id="filters">
+      <button type="button" data-f="all" aria-pressed="true">全部</button>
+      <button type="button" data-f="in" aria-pressed="false">收入</button>
+      <button type="button" data-f="out" aria-pressed="false">支出</button>
+    </div></div>
+    <div id="txList"></div>
+  </div>
+
+  <div class="toast" id="toast" role="status"><span id="toastMsg"></span><button type="button" id="undoBtn">復原</button></div>
+</main>
+
+<script>
+  /* ================= 資料 ================= */
+  // 記帳從 2026-12-01 開始：剩餘金額 = 這天以來的資金 − 消費 − 領錢；圖表和明細只看本月
+  const START = "2026-12-01";
+  const CAL = "Google Calendar";
+  let expenses = [];          // 來自日曆「💰 記帳」事件，每行一筆
+  let calLoaded = false;
+  let unparsed = 0;           // 讀不懂的行數
+  const catColor = {"餐飲":"--c1","交通":"--c2","購物":"--c3","娛樂":"--c4","生活":"--c5","領錢":"--c6","其他":"--c7"};
+  const POOL = ["--c7","--c3","--c5","--c2","--c4","--c1"];
+
+  // 你自己輸入的收入（in）與領錢（cash）：存在這支手機
+  const LOCAL = "zhang-tx-v1";
+  let userTx = [];
+  try { const v = JSON.parse(localStorage.getItem(LOCAL)); if(Array.isArray(v)) userTx = v; } catch(e) {}
+  function save(){
+    try { localStorage.setItem(LOCAL, JSON.stringify(userTx)); }
+    catch(e) { $("footNote").textContent = "手機空間不足，剛才的變更沒有存起來。"; }
+  }
+
+  /* ================= 工具 ================= */
+  const $ = id => document.getElementById(id);
+  const fmt = n => "NT$" + Math.round(n).toLocaleString("zh-TW");
+  const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  function colorOf(cat){
+    if(!catColor[cat]) catColor[cat] = POOL[Object.keys(catColor).length % POOL.length];
+    return css(catColor[cat]);
+  }
+  const MONTH = (()=>{ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`; })();
+  const inMonth = d => String(d).startsWith(MONTH);
+  const esc = t => String(t).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const todayISO = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
+  const parseAmt = str => Math.round(Number(String(str).replace(/[,\s，NT$元]/g,"")));
+
+  function textOn(hex){
+    const n = parseInt(hex.replace("#",""),16), ch = [n>>16&255, n>>8&255, n&255]
+      .map(c=>{ c/=255; return c<=.03928 ? c/12.92 : Math.pow((c+.055)/1.055,2.4); });
+    const L = .2126*ch[0] + .7152*ch[1] + .0722*ch[2];
+    return (L+.05)/.05 > 1.05/(L+.05) ? "#1d1d1b" : "#ffffff";
+  }
+
+  // m = true：只算本月；不帶參數：從開始記帳到現在
+  const pick = (arr, m) => m ? arr.filter(x=>inMonth(x.date)) : arr.filter(x=>x.date >= START);
+  const sumIn   = m => pick(userTx.filter(t=>t.type==="in"), m).reduce((s,t)=>s+t.amt,0);
+  const sumCash = m => pick(userTx.filter(t=>t.type==="cash"), m).reduce((s,t)=>s+t.amt,0);
+  const sumExp  = m => pick(expenses, m).reduce((s,e)=>s+e.amt,0);
+  const outTotal = m => sumExp(m) + sumCash(m);
+
+  // 圖表用：各分類支出（領錢自成一類）
+  function totals(){
+    const m = {};
+    pick(expenses, true).forEach(e => m[e.cat] = (m[e.cat]||0) + e.amt);
+    const cash = sumCash(true); if(cash) m["領錢"] = (m["領錢"]||0) + cash;
+    return Object.entries(m).sort((a,b)=>b[1]-a[1]);
+  }
+
+  /* ================= 圖表 ================= */
+  const chart = $("chart"), donutSvg = $("donut"), barSvg = $("bars"), cTotal = $("cTotal");
+  let mode = "donut", inView = false, running = [], countRAF = 0;
+
+  function arc(cx,cy,r,a0,a1){
+    const p = a => [cx + r*Math.sin(a), cy - r*Math.cos(a)];
+    const [x0,y0]=p(a0),[x1,y1]=p(a1);
+    return `M${x0},${y0} A${r},${r} 0 ${a1-a0>Math.PI?1:0} 1 ${x1},${y1}`;
+  }
+
+  const CX = 180, CY = 125, R = 72, RW = 36, C = 2*Math.PI*R, OUT = R + RW/2, SWEEP_MS = 1200;
+
+  function drawDonut(t, total){
+    const gap = t.length>1 ? 0.025 : 0;
+    let a = 0, segs = "";
+    const calls = [];
+    t.forEach(([cat,v])=>{
+      const frac = v/total, a1 = a + frac*2*Math.PI, mid = (a+a1)/2, col = colorOf(cat);
+      segs += t.length===1
+        ? `<circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="${col}" stroke-width="${RW}"/>`
+        : `<path d="${arc(CX,CY,R,a+gap/2,a1-gap/2)}" fill="none" stroke="${col}" stroke-width="${RW}"/>`;
+      calls.push({cat, col, frac, mid, right: Math.sin(mid) >= 0, y: CY - (OUT+14)*Math.cos(mid)});
+      a = a1;
+    });
+    // 同一側標籤太擠就推開，並夾在畫面內
+    const GAP = 32, TOP = 18, BOT = 232;
+    [true,false].forEach(side=>{
+      const g = calls.filter(c=>c.right===side).sort((p,q)=>p.y-q.y);
+      for(let i=1;i<g.length;i++) if(g[i].y - g[i-1].y < GAP) g[i].y = g[i-1].y + GAP;
+      const over = g.length ? g[g.length-1].y - BOT : 0;
+      if(over > 0) g.forEach(c=>c.y -= over);
+      g.forEach(c=>{ if(c.y < TOP) c.y = TOP; });
+    });
+    const ink = css('--ink'), muted = css('--muted');
+    const callouts = calls.map(c=>{
+      const sx = CX + (OUT+2)*Math.sin(c.mid), sy = CY - (OUT+2)*Math.cos(c.mid);
+      const ex = CX + (OUT+14)*Math.sin(c.mid), dir = c.right ? 1 : -1;
+      const hx = (c.right ? Math.max(ex, CX+OUT+18) : Math.min(ex, CX-OUT-18)) + 10*dir;
+      const tx = hx + 4*dir, anchor = c.right ? "start" : "end";
+      return `<g class="callout">
+        <polyline points="${sx},${sy} ${ex},${c.y} ${hx},${c.y}" fill="none" stroke="${c.col}" stroke-width="1.3"/>
+        <circle cx="${sx}" cy="${sy}" r="2" fill="${c.col}"/>
+        <text x="${tx}" y="${c.y-3}" text-anchor="${anchor}" font-size="12.5" font-weight="600" fill="${ink}">${esc(c.cat)}</text>
+        <text x="${tx}" y="${c.y+10}" text-anchor="${anchor}" font-size="10.5" fill="${muted}"
+          style="font-variant-numeric:tabular-nums">${(c.frac*100).toFixed(0)}%</text>
+      </g>`;
+    }).join("");
+    donutSvg.innerHTML = `
+      <defs><mask id="reveal" maskUnits="userSpaceOnUse" x="0" y="0" width="360" height="250">
+        <circle class="sweep" cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="#fff" stroke-width="${RW+10}"
+          stroke-dasharray="${C} ${C}" stroke-dashoffset="${C}" transform="rotate(-90 ${CX} ${CY})"/>
+      </mask></defs>
+      <circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="${css('--line')}" stroke-width="${RW}"/>
+      <g mask="url(#reveal)">${segs}</g>
+      ${callouts}`;
+    donutSvg._calls = calls;
+  }
+
+  function drawBars(t){
+    const W=320, top=34, base=182, n=t.length, slot=(W-20)/n, bw=Math.min(40, slot*.56), max=t[0][1];
+    let s = `<defs><clipPath id="above"><rect x="0" y="0" width="${W}" height="${base}"/></clipPath></defs>
+      <line x1="10" x2="${W-10}" y1="${base+.5}" y2="${base+.5}" stroke="${css('--line')}"/>`;
+    t.forEach(([cat,v],i)=>{
+      const h = Math.max(3,(v/max)*(base-top)), x = 10+slot*i+(slot-bw)/2;
+      s += `<g>
+        <g clip-path="url(#above)"><rect class="b" x="${x}" y="${base-h}" width="${bw}" height="${h+8}" rx="6" fill="${colorOf(cat)}"/></g>
+        <text class="v" x="${x+bw/2}" y="${base-h-8}" text-anchor="middle" font-size="11.5" font-weight="600"
+          fill="${css('--ink')}" style="font-variant-numeric:tabular-nums">${v.toLocaleString("zh-TW")}</text>
+        <text x="${x+bw/2}" y="${base+19}" text-anchor="middle" font-size="12" fill="${css('--muted')}">${esc(cat)}</text>
+      </g>`;
+    });
+    barSvg.innerHTML = s;
+  }
+
+  function drawCharts(){
+    const t = totals(), total = outTotal(true);
+    chart.classList.toggle("empty", !t.length);
+    $("nodata").textContent = calLoaded ? "這個月還沒有支出" : "讀取日曆中…";
+    if(!t.length){ donutSvg.innerHTML = barSvg.innerHTML = ""; return; }
+    drawDonut(t, total); drawBars(t);
+  }
+
+  function stopAll(){
+    running.forEach(a=>a.cancel()); running = [];
+    cancelAnimationFrame(countRAF);
+    donutSvg.classList.remove("shown"); barSvg.classList.remove("shown");
+  }
+  const easeIO = x => x<.5 ? 4*x*x*x : 1-Math.pow(-2*x+2,3)/2;
+  function countUp(to, dur){
+    const t0 = performance.now();
+    const step = now => { const k = Math.min(1,(now-t0)/dur); cTotal.textContent = fmt(to*easeIO(k));
+      if(k<1) countRAF = requestAnimationFrame(step); };
+    countRAF = requestAnimationFrame(step);
+  }
+
+  function play(){
+    stopAll();
+    if(chart.classList.contains("empty")) return;
+    const total = outTotal(true);
+    if(reduceMotion.matches){ showStatic(); return; }
+    if(mode==="donut"){
+      const sweep = donutSvg.querySelector(".sweep");
+      running.push(sweep.animate([{strokeDashoffset:C},{strokeDashoffset:0}],
+        {duration:SWEEP_MS, easing:"cubic-bezier(.65,0,.35,1)", fill:"forwards"}));
+      const inv = p => { let lo=0, hi=1; for(let k=0;k<20;k++){ const m=(lo+hi)/2; easeIO(m)<p ? lo=m : hi=m; } return lo; };
+      donutSvg.querySelectorAll(".callout").forEach((g,i)=>{
+        const c = donutSvg._calls[i], dir = c.right ? -6 : 6;
+        running.push(g.animate([{opacity:0, transform:`translateX(${dir}px)`},{opacity:1, transform:"none"}],
+          {duration:320, delay: inv(c.mid/(2*Math.PI))*SWEEP_MS + 60, easing:"ease-out", fill:"forwards"}));
+      });
+      countUp(total, SWEEP_MS);
+    } else {
+      cTotal.textContent = fmt(total);
+      barSvg.querySelectorAll("rect.b").forEach((r,i)=>{
+        running.push(r.animate([{transform:"scaleY(0)"},{transform:"scaleY(1)"}],
+          {duration:700, delay:i*90, easing:"cubic-bezier(.2,.8,.2,1)", fill:"forwards"}));
+      });
+      barSvg.querySelectorAll("text.v").forEach((tx,i)=>{
+        running.push(tx.animate([{opacity:0, transform:"translateY(4px)"},{opacity:1, transform:"none"}],
+          {duration:300, delay:i*90+520, easing:"ease-out", fill:"forwards"}));
+      });
+    }
+  }
+  function showStatic(){ stopAll(); donutSvg.classList.add("shown"); barSvg.classList.add("shown"); cTotal.textContent = fmt(outTotal(true)); }
+  function resetHidden(){ stopAll(); cTotal.textContent = fmt(0); }
+
+  // 從畫面下緣進入時播放；完全離開後重置，下次進入再播
+  new IntersectionObserver(entries=>{
+    entries.forEach(en=>{
+      if(en.isIntersecting && en.intersectionRatio >= 0.35){ if(!inView){ inView = true; play(); } }
+      else if(!en.isIntersecting){ inView = false; resetHidden(); }
+    });
+  }, {threshold:[0, 0.35]}).observe(chart);
+
+  function toggleMode(){
+    mode = mode==="donut" ? "bars" : "donut";
+    chart.dataset.mode = mode;
+    $("ctitle").textContent = mode==="donut" ? "消費佔比" : "各分類金額";
+    $("chint").textContent = mode==="donut" ? "點圖切換長條圖" : "點圖切換圓環圖";
+    play();
+  }
+  chart.addEventListener("click", toggleMode);
+  chart.addEventListener("keydown", e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); toggleMode(); } });
+
+  /* ================= 餘額 ================= */
+  let shownBal = null, balRAF = 0;
+  function setBalance(bal, animate){
+    const el = $("balance");
+    const paint = v => { el.textContent = (v<0?"−":"") + fmt(Math.abs(v)); el.classList.toggle("neg", v<0); };
+    cancelAnimationFrame(balRAF);
+    if(!animate || shownBal===null || reduceMotion.matches){ paint(bal); shownBal = bal; return; }
+    const from = shownBal, t0 = performance.now(), dur = 700;
+    const cls = bal > from ? "up" : "down";
+    el.classList.add(cls); setTimeout(()=>el.classList.remove(cls), 900);
+    const step = now => { const k = Math.min(1,(now-t0)/dur); paint(from + (bal-from)*(1-Math.pow(1-k,3)));
+      if(k<1) balRAF = requestAnimationFrame(step); else shownBal = bal; };
+    balRAF = requestAnimationFrame(step);
+  }
+
+  /* ================= 收支明細 ================= */
+  let filter = "all", newKey = null;
+  const WD = ["日","一","二","三","四","五","六"];
+
+  function allTx(){
+    const ex = pick(expenses, true).map(e=>({key:"e"+e.key, kind:"exp", date:e.date, amt:e.amt, title:e.desc,
+      sub:[e.cat, e.pay, e.ref].filter(Boolean).join(" · "), cat:e.cat, order:0}));
+    const us = pick(userTx, true).map(t=>({key:"u"+t.id, id:t.id, kind:t.type, date:t.date, amt:t.amt, title:t.note,
+      sub: t.type==="in" ? "收入 · 手動輸入" : "領錢 · 現金", cat: t.type==="in" ? null : "領錢", order:t.id}));
+    return [...ex, ...us].sort((a,b)=> b.date.localeCompare(a.date) || b.order-a.order);
+  }
+
+  // 飛入動畫：每個框「完整」出現在畫面內（扣掉上方固定的分頁列）才從下方飛上來；
+  // 只露出一部分，或捲出畫面，就淡出。往上捲時從上方飛下來，方向自然。
+  const tabsH = 0;
+  const TH = [0]; for(let k=1;k<=20;k++) TH.push(k/20); TH.push(.98, .99);
+  const flyObs = new IntersectionObserver(entries=>{
+    const showing = [];
+    entries.forEach(e=>{
+      const el = e.target, r = e.boundingClientRect;
+      if(!r.width && !r.height) return;                       // 頁面沒顯示時不處理
+      const rb = e.rootBounds || {top:0, bottom:innerHeight, height:innerHeight};
+      // 只看上下是否完整：左右滑動換頁時框會橫向移動，不能因此觸發淡出（避免先往下掉）
+      const visH = Math.min(r.bottom, rb.bottom) - Math.max(r.top, rb.top);
+      const full = (r.top >= rb.top - 1 && r.bottom <= rb.bottom + 1) || visH >= rb.height*.9;   // 比畫面還高的框，佔滿九成就算完整
+      if(full && !el.classList.contains("in")) showing.push(e);
+      else if(!full && el.classList.contains("in") && !reduceMotion.matches){
+        const above = rb && e.boundingClientRect.top < rb.top;
+        el.style.setProperty("--from", above ? "-40px" : "48px");
+        el.style.setProperty("--d", "0ms");
+        el.classList.remove("in");
+      }
+    });
+    showing.sort((a,b)=>a.boundingClientRect.top - b.boundingClientRect.top).forEach((e,i)=>{
+      const above = e.rootBounds && e.boundingClientRect.top < e.rootBounds.top + 80;
+      e.target.style.setProperty("--d", (i*75) + "ms");
+      if(!e.target.classList.contains("in")) e.target.style.setProperty("--from", above ? "-40px" : "48px");
+      e.target.classList.add("in");
+    });
+  }, {threshold:TH, rootMargin:`-${tabsH}px 0px 0px 0px`});
+
+  function armFly(els, animate, delay){
+    els.forEach(el=>{
+      flyObs.unobserve(el); clearTimeout(el._flyT);
+      el.classList.add("now"); el.classList.remove("in");
+      el.style.setProperty("--d","0ms"); el.style.setProperty("--from","48px");
+      if(!animate || reduceMotion.matches) el.classList.add("in");
+      void el.offsetWidth;
+      el.classList.remove("now");
+      // delay：先保持淡出，等上面的動畫做完再開始飛上來
+      if(animate && delay && !reduceMotion.matches) el._flyT = setTimeout(()=>flyObs.observe(el), delay);
+      else flyObs.observe(el);
+    });
+  }
+
+  // 收支總數從 0 跑到目前數字
+  let sumRAF = 0;
+  function countSummary(){
+    cancelAnimationFrame(sumRAF);
+    const inS = sumIn(true), outS = outTotal(true), bal = inS - outS, t0 = performance.now(), dur = 900;
+    const put = k => {
+      $("sIn").textContent = "+" + fmt(inS*k);
+      $("sOut").textContent = "−" + fmt(outS*k);
+      $("sBal").textContent = (bal<0?"−":"") + fmt(Math.abs(bal)*k);
+    };
+    if(reduceMotion.matches){ put(1); return; }
+    const step = now => { const k = Math.min(1,(now-t0)/dur); put(1-Math.pow(1-k,3)); if(k<1) sumRAF = requestAnimationFrame(step); };
+    put(0); sumRAF = requestAnimationFrame(step);
+  }
+
+  function renderTx(animate, delay){
+    const inS = sumIn(true), outS = outTotal(true), bal = inS - outS;
+    $("sIn").textContent = "+" + fmt(inS);
+    $("sOut").textContent = "−" + fmt(outS);
+    $("sBal").textContent = (bal<0?"−":"") + fmt(Math.abs(bal));
+    $("sBal").style.color = bal<0 ? "var(--warn)" : "";
+
+    const list = allTx().filter(t => filter==="all" || (filter==="in" ? t.kind==="in" : t.kind!=="in"));
+    if(!list.length){ $("txList").innerHTML = `<div class="fly"><div class="empty">這個月還沒有符合的紀錄</div></div>`;
+      armFly([...$("txList").children], animate, delay); return; }
+    const days = {};
+    list.forEach(t => (days[t.date] = days[t.date] || []).push(t));
+    $("txList").innerHTML = Object.keys(days).sort().reverse().map(d=>{
+      const items = days[d], dt = new Date(d+"T00:00:00");
+      const net = items.reduce((s,t)=>s + (t.kind==="in" ? t.amt : -t.amt), 0);
+      const rows = items.map(t=>{
+        let bg, fg, glyph;
+        if(t.kind==="in"){ bg = css("--accent"); glyph = "入"; }
+        else { bg = colorOf(t.cat); glyph = t.kind==="cash" ? "領" : esc([...t.cat][0] || "?"); }
+        fg = textOn(bg);
+        const sign = t.kind==="in" ? "+" : "−";
+        const del = t.kind==="exp"
+          ? `<span class="nodel"></span>`
+          : `<button type="button" class="del" data-id="${t.id}" aria-label="刪除這筆 ${fmt(t.amt)}">×</button>`;
+        return `<div class="tx${t.key===newKey?" new":""}">
+          <span class="ico" style="background:${bg};color:${fg}">${glyph}</span>
+          <span class="tt"><div class="a">${esc(t.title)}</div><div class="b">${esc(t.sub)}</div></span>
+          <span class="amt ${t.kind==="in"?"in":"outv"}">${sign}${fmt(t.amt)}</span>
+          ${del}
+        </div>`;
+      }).join("");
+      return `<div class="day fly">
+        <div class="dhead"><span>${dt.getMonth()+1}月${dt.getDate()}日（${WD[dt.getDay()]}）</span>
+          <span>${net>=0?"+":"−"}${fmt(Math.abs(net))}</span></div>
+        <div class="txcard">${rows}</div>
+      </div>`;
+    }).join("");
+    newKey = null;
+    armFly([...$("txList").querySelectorAll(".day")], animate, delay);
+  }
+
+  $("filters").addEventListener("click", e=>{
+    const b = e.target.closest("button[data-f]"); if(!b) return;
+    filter = b.dataset.f;
+    document.querySelectorAll("#filters button").forEach(x=>x.setAttribute("aria-pressed", x===b));
+    renderTx(true);
+  });
+
+  /* ================= 重新整理畫面 ================= */
+  function refresh(animate, replayChart){
+    setBalance(sumIn() - outTotal(), animate);
+    $("funds").textContent = fmt(sumIn());
+    $("spent").textContent = fmt(sumExp());
+    $("cash").textContent = fmt(sumCash());
+    drawCharts();
+    if(inView) (replayChart ? play() : showStatic()); else resetHidden();
+    renderTx(false);
+  }
+
+  /* ================= 輸入：增加資金／領錢 ================= */
+  function showHint(id, html, err){ const h=$(id); h.innerHTML = html; h.className = err ? "hint err" : "hint"; }
+
+  function bindEntry({amt, note, btn, quick, hint, type, defNote, verb}){
+    function submit(){
+      const inp = $(amt), v = parseAmt(inp.value);
+      if(!Number.isFinite(v) || v <= 0){ inp.classList.add("bad"); showHint(hint, "請輸入大於 0 的金額", true); inp.focus(); return; }
+      if(v > 10000000){ inp.classList.add("bad"); showHint(hint, "金額太大了，請再確認一次", true); return; }
+      const n = $(note).value.trim() || defNote, id = Date.now();
+      userTx.push({id, type, date: todayISO(), amt:v, note:n});
+      newKey = "u"+id; save();
+      inp.value = ""; $(note).value = ""; inp.classList.remove("bad");
+      showHint(hint, `已${verb} ${fmt(v)}（${esc(n)}）・<a data-go="1">看收支明細</a>`);
+      refresh(true);
+    }
+    $(btn).addEventListener("click", submit);
+    [amt, note].forEach(id => $(id).addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); submit(); } }));
+    $(amt).addEventListener("input", e=>{
+      const raw = e.target.value.replace(/[^\d]/g,"");
+      e.target.value = raw ? Number(raw).toLocaleString("zh-TW") : "";
+      e.target.classList.remove("bad"); if($(hint).classList.contains("err")) showHint(hint, "");
+    });
+    $(quick).addEventListener("click", e=>{
+      const b = e.target.closest("button[data-q]"); if(!b) return;
+      $(amt).value = ((parseAmt($(amt).value) || 0) + Number(b.dataset.q)).toLocaleString("zh-TW");
+      $(amt).classList.remove("bad"); showHint(hint, "");
+    });
+    $(hint).addEventListener("click", e=>{ if(e.target.closest("[data-go]")) goPage(1); });
+  }
+  bindEntry({amt:"inAmt", note:"inNote", btn:"inBtn", quick:"inQuick", hint:"inHint", type:"in", defNote:"增加資金", verb:"加入"});
+  bindEntry({amt:"outAmt", note:"outNote", btn:"outBtn", quick:"outQuick", hint:"outHint", type:"cash", defNote:"領錢", verb:"記錄領錢"});
+
+  /* ================= 刪除（可復原） ================= */
+  let lastDeleted = null, toastTimer = 0;
+  $("txList").addEventListener("click", e=>{
+    const b = e.target.closest(".del"); if(!b) return;
+    const id = Number(b.dataset.id), i = userTx.findIndex(t=>t.id===id); if(i<0) return;
+    lastDeleted = {item: userTx[i], index: i};
+    userTx.splice(i,1); save(); refresh(true);
+    $("toastMsg").textContent = `已刪除 ${lastDeleted.item.note} ${fmt(lastDeleted.item.amt)}`;
+    $("undoBtn").textContent = "復原";
+    $("toast").classList.add("on");
+    clearTimeout(toastTimer); toastTimer = setTimeout(()=>$("toast").classList.remove("on"), 5000);
+  });
+  $("undoBtn").addEventListener("click", ()=>{
+    if(!lastDeleted){ $("toast").classList.remove("on"); return; }
+    userTx.splice(lastDeleted.index, 0, lastDeleted.item);
+    newKey = "u"+lastDeleted.item.id; lastDeleted = null; save(); refresh(true);
+    $("toast").classList.remove("on");
+  });
+
+  /* ================= 分頁切換：在畫面上左右滑動 ================= */
+  const mainEl = document.querySelector("main");
+  const pages = [$("page0"), $("page1")], names = ["總覽", "收支明細"];
+  let cur = 0, busy = false;
+
+  function updatePager(){
+    $("pname").textContent = names[cur];
+    document.querySelectorAll("#dots button").forEach((b,i)=>{ b.classList.toggle("on", i===cur); b.setAttribute("aria-selected", i===cur); });
+  }
+  const SUM_MS = 480;   // 總計卡從右邊滑進來的時間
+  function onEnter(n){
+    if(n!==1) return;
+    const card = $("sumCard").firstElementChild;
+    armFly([$("sumCard")], false);                       // 總計卡不參與飛上來，改從右邊進
+    if(!reduceMotion.matches){
+      card.animate([{transform:`translateX(${mainEl.clientWidth*.9}px)`, opacity:0},{transform:"none", opacity:1}],
+        {duration:SUM_MS, easing:"cubic-bezier(.2,.85,.25,1)"});
+    }
+    countSummary();
+    // 等總計到位，下面的篩選和每日紀錄再依序從下方飛上來
+    armFly([$("filtersWrap")], true, SUM_MS - 80);
+    renderTx(true, SUM_MS - 80);
+  }
+  let swiped = false;
+  try { swiped = localStorage.getItem("ledger-swiped")==="1"; } catch(e) {}
+  if(swiped) $("swipeHint").classList.add("off");
+  function hideSwipeHint(){
+    $("swipeHint").classList.add("off");
+    try { localStorage.setItem("ledger-swiped","1"); } catch(e) {}
+  }
+
+  function goPage(n, startDx){
+    if(busy || n===cur || n<0 || n>=pages.length) return;
+    busy = true;
+    const out = pages[cur], inn = pages[n], w = mainEl.clientWidth, dir = n > cur ? -1 : 1;
+    const enter = () => {
+      out.classList.remove("on"); out.style.transform = ""; out.style.opacity = "";
+      cur = n; updatePager();
+      inn.classList.add("on"); window.scrollTo({top:0});
+      onEnter(n);
+      if(reduceMotion.matches || n===1){ busy = false; return; }
+      inn.animate([{transform:`translateX(${-dir*w*.55}px)`, opacity:0},{transform:"none", opacity:1}],
+        {duration:340, easing:"cubic-bezier(.2,.8,.2,1)"}).onfinish = () => { busy = false; };
+    };
+    if(reduceMotion.matches){ enter(); return; }
+    if(cur===1){
+      // 離開收支明細：下面的紀錄往下淡出，總計卡往右邊滑走淡出，然後再進總覽
+      out.style.opacity = "";
+      const anims = [$("filtersWrap"), $("txList")].map(el=>el.animate(
+        [{opacity:1, transform:"none"},{opacity:0, transform:"translateY(28px)"}],
+        {duration:220, easing:"ease-in", fill:"forwards"}));
+      const sum = $("sumCard").firstElementChild.animate(
+        [{opacity:1, transform:"none"},{opacity:0, transform:`translateX(${w*.9}px)`}],
+        {duration:340, delay:70, easing:"cubic-bezier(.55,0,.75,.2)", fill:"forwards"});
+      anims.push(sum);
+      sum.onfinish = () => { anims.forEach(x=>x.cancel()); enter(); };
+      return;
+    }
+    out.animate([{transform:`translateX(${startDx||0}px)`, opacity:out.style.opacity||1},
+                 {transform:`translateX(${dir*w*.55}px)`, opacity:0}],
+      {duration:190, easing:"ease-in", fill:"forwards"}).onfinish = function(){ this.cancel(); enter(); };
+  }
+
+  // 手指（或滑鼠）左右拖曳：頁面跟著手走，放開時超過門檻就換頁，不然彈回
+  let drag = null, suppressClick = false;
+  mainEl.addEventListener("pointerdown", e=>{
+    if(busy || e.button > 0 || e.target.closest("input, textarea")) return;
+    drag = {x:e.clientX, y:e.clientY, t:performance.now(), dx:0, mode:null, id:e.pointerId};
+  });
+  mainEl.addEventListener("pointermove", e=>{
+    if(!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if(!drag.mode){
+      if(Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      drag.mode = Math.abs(dx) > Math.abs(dy)*1.2 ? "h" : "v";
+      if(drag.mode === "h"){ document.body.classList.add("dragging"); try { mainEl.setPointerCapture(e.pointerId); } catch(_) {} }
+    }
+    if(drag.mode !== "h") return;
+    const can = dx < 0 ? cur < pages.length-1 : cur > 0;
+    drag.dx = can ? dx : dx*.25;                       // 沒有下一頁時加阻力
+    const el = pages[cur];
+    el.style.transform = `translateX(${drag.dx}px)`;
+    el.style.opacity = 1 - Math.min(.45, Math.abs(drag.dx)/mainEl.clientWidth*.7);
+  });
+  function endDrag(e){
+    if(!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null;
+    document.body.classList.remove("dragging");
+    if(d.mode !== "h") return;
+    suppressClick = true; setTimeout(()=>suppressClick = false, 60);   // 拖曳結束不要誤觸點擊（例如切換圖表）
+    const w = mainEl.clientWidth, v = Math.abs(d.dx) / Math.max(1, performance.now() - d.t);
+    const target = d.dx < 0 ? cur + 1 : cur - 1;
+    if(target >= 0 && target < pages.length && (Math.abs(d.dx) > w*.22 || (v > .45 && Math.abs(d.dx) > 30))){
+      hideSwipeHint(); goPage(target, d.dx);
+    } else {
+      const el = pages[cur];
+      el.animate([{transform:`translateX(${d.dx}px)`, opacity:el.style.opacity||1},{transform:"none", opacity:1}],
+        {duration:260, easing:"cubic-bezier(.2,.8,.2,1)"});
+      el.style.transform = ""; el.style.opacity = "";
+    }
+  }
+  mainEl.addEventListener("pointerup", endDrag);
+  mainEl.addEventListener("pointercancel", e=>{
+    if(drag && drag.mode === "h") endDrag(e);
+    else { drag = null; document.body.classList.remove("dragging"); }
+  });
+  document.addEventListener("click", e=>{ if(suppressClick){ e.stopPropagation(); e.preventDefault(); } }, true);
+
+  // 點指示點、或用鍵盤左右鍵也能切換
+  $("dots").addEventListener("click", e=>{ const b = e.target.closest("button[data-page]"); if(b) goPage(Number(b.dataset.page)); });
+  document.addEventListener("keydown", e=>{
+    if(e.target.closest("input, textarea")) return;
+    if(e.key === "ArrowRight") goPage(cur+1);
+    if(e.key === "ArrowLeft") goPage(cur-1);
+  });
+
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", ()=>refresh(false));
+
+  /* ================= 讀取 Google 日曆（只讀） ================= */
+  // 「[分類] 商家 品項 金額（付款方式，編號）」
+  const LINE = /^[\[【]([^\]】]+)[\]】]\s*(.+?)\s*(?:NT\$|NTD|\$)?\s*([\d,]+(?:\.\d+)?)\s*元?\s*(?:[（(]([^）)]*)[）)])?\s*$/;
+  function toText(html){
+    const h = String(html).replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li)>/gi, "\n");
+    return new DOMParser().parseFromString(h, "text/html").body.textContent || "";
+  }
+  function parseEvents(p){
+    const evs = Array.isArray(p) ? p : (p && (p.events || p.items)) || [];
+    const list = []; let bad = 0;
+    evs.forEach(ev=>{
+      const title = String(ev.summary || "");
+      if(ev.status === "cancelled" || !(/記帳\s*NT\$/.test(title) || title.includes("💰"))) return;
+      const date = String((ev.start && (ev.start.date || ev.start.dateTime)) || "").slice(0,10);
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+      toText(ev.description || "").split(/\n+/).map(l=>l.replace(/^[\s•・\-*]+/,"").trim()).filter(Boolean).forEach((line,i)=>{
+        const m = line.match(LINE);
+        if(!m){ bad++; return; }
+        const parts = (m[4] || "").split(/[，,]/).map(x=>x.trim()).filter(Boolean);
+        const amt = Math.round(Number(m[3].replace(/,/g,"")));
+        if(!(amt > 0)){ bad++; return; }
+        list.push({key: `${ev.id}-${i}`, cat: m[1].trim(), date, desc: m[2].trim(), amt,
+                   pay: parts[0] || "", ref: parts.slice(1).join("，")});
+      });
+    });
+    return {list, bad};
+  }
+
+  function setSync(state, text){ $("sync").dataset.s = state; $("syncTxt").textContent = text; }
+  function banner(msg, action){
+    $("calBanner").hidden = !msg; $("calMsg").textContent = msg || "";
+    $("calAct").hidden = !action; if(action) $("calAct").textContent = action;
+  }
+  const hhmm = t => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2,"0")}`; };
+
+
+  const CLIENT_ID = String(window.GOOGLE_CLIENT_ID || "").trim();
+  const SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
+  const CAL_CACHE = "zhang-cal-cache-v1", SIGNED = "zhang-signed";
+  let token = null, tokenExp = 0, tokenClient = null, firstLoad = true, fetching = false;
+
+  // 先顯示上次讀到的消費，離線也能看
+  try {
+    const c = JSON.parse(localStorage.getItem(CAL_CACHE));
+    if(c && Array.isArray(c.list)){ expenses = c.list; unparsed = c.bad || 0; calLoaded = true; }
+    if(c && c.at) setSync("ok", `上次更新 ${hhmm(c.at)}・點一下更新`);
+  } catch(e) {}
+  const signedBefore = (()=>{ try { return localStorage.getItem(SIGNED)==="1"; } catch(e){ return false; } })();
+
+  function rfc(d){
+    const p = n => String(Math.abs(n)).padStart(2,"0"), off = -d.getTimezoneOffset();
+    return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T00:00:00${off>=0?"+":"-"}${p(Math.floor(Math.abs(off)/60))}:${p(Math.abs(off)%60)}`;
+  }
+
+  function initClient(){
+    if(tokenClient) return true;
+    if(!(window.google && google.accounts && google.accounts.oauth2)) return false;
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: CLIENT_ID, scope: SCOPE,
+      callback: resp => {
+        if(!resp || resp.error){ onAuthError(resp && resp.error); return; }
+        token = resp.access_token; tokenExp = Date.now() + (Number(resp.expires_in || 3600) - 60) * 1000;
+        try { localStorage.setItem(SIGNED, "1"); } catch(e) {}
+        fetchCal();
+      },
+      error_callback: err => onAuthError(err && err.type)
+    });
+    return true;
+  }
+
+  function onAuthError(type){
+    $("calBanner").classList.remove("soft");
+    if(type === "popup_failed_to_open"){ setSync("err","登入視窗被擋"); banner("瀏覽器擋住了 Google 登入視窗，請允許這個網站開啟彈出視窗後再試一次。", "連接 Google 日曆"); }
+    else if(type === "popup_closed"){ setSync("err","尚未登入"); banner("登入視窗被關掉了，要讀日曆請再連接一次。", "連接 Google 日曆"); }
+    else if(type === "access_denied"){ setSync("err","未允許讀取"); banner("你沒有允許讀取日曆，消費就沒辦法自動帶進來。", "重新連接"); }
+    else { setSync("err","登入失敗"); banner("Google 登入失敗，請稍後再試一次。", "連接 Google 日曆"); }
+  }
+
+  // 一定要由點擊觸發，Google 登入視窗才不會被擋
+  function connect(){
+    if(!CLIENT_ID){ setSync("err","尚未設定"); banner("還沒有填 Google 用戶端 ID：請照 README 的步驟，把它貼進 config.js。"); return; }
+    if(token && Date.now() < tokenExp){ fetchCal(); return; }
+    if(!navigator.onLine){ setSync("err","離線中"); banner("現在沒有網路，先顯示上次讀到的消費。"); return; }
+    if(!initClient()){ setSync("err","Google 登入元件沒載入"); banner("Google 登入元件還沒載入，請確認網路後再點一次。", "連接 Google 日曆"); return; }
+    setSync("loading","登入中…");
+    tokenClient.requestAccessToken({prompt: signedBefore ? "" : "consent"});
+  }
+
+  async function fetchCal(){
+    if(fetching) return; fetching = true;
+    setSync("loading","讀取日曆中…");
+    const now = new Date(), end = new Date(now.getFullYear(), now.getMonth()+1, 1);
+    const [y,m,d] = START.split("-").map(Number);
+    const base = {timeMin: rfc(new Date(y, m-1, d)), timeMax: rfc(end), q: "記帳",
+                  singleEvents: "true", orderBy: "startTime", maxResults: "250"};
+    try {
+      let items = [], pageToken = "";
+      for(let page = 0; page < 8; page++){
+        const qs = new URLSearchParams(pageToken ? {...base, pageToken} : base);
+        const r = await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events?" + qs,
+          {headers: {Authorization: "Bearer " + token}});
+        if(r.status === 401){ token = null; setSync("err","需要重新登入"); banner("Google 登入過期了，點一下重新連接。", "重新連接"); return; }
+        const body = await r.json().catch(()=>({}));
+        if(!r.ok){
+          const msg = String((body.error && body.error.message) || "");
+          $("calBanner").classList.remove("soft");
+          if(r.status === 403 && /has not been used|disabled/i.test(msg)){ setSync("err","日曆 API 未啟用"); banner("Google Cloud 專案還沒啟用 Google Calendar API，請照 README 第 2 步啟用。"); }
+          else if(r.status === 403){ setSync("err","沒有權限"); banner("Google 拒絕讀取日曆：" + msg.slice(0,140), "重新連接"); }
+          else { setSync("err","讀取失敗"); banner("讀取日曆失敗（" + r.status + "），請稍後再試。", "重新讀取"); }
+          return;
+        }
+        items = items.concat(body.items || []);
+        pageToken = body.nextPageToken || "";
+        if(!pageToken) break;
+      }
+      const res = parseEvents(items);
+      expenses = res.list; unparsed = res.bad; calLoaded = true;
+      const at = Date.now();
+      try { localStorage.setItem(CAL_CACHE, JSON.stringify({list: expenses, bad: unparsed, at})); } catch(e) {}
+      setSync("ok", `日曆 ${hhmm(at)} 更新`);
+      banner(unparsed ? `日曆裡有 ${unparsed} 行記帳格式讀不懂，沒有算進去。` : "");
+      $("calBanner").classList.toggle("soft", !!unparsed);
+      refresh(!firstLoad, firstLoad); firstLoad = false;
+    } catch(e) {
+      setSync("err", navigator.onLine ? "連不上日曆" : "離線中");
+      banner(expenses.length ? "暫時連不上 Google 日曆，先顯示上次讀到的消費。" : "暫時連不上 Google 日曆，請確認網路後再試。", "重新讀取");
+    } finally { fetching = false; }
+  }
+
+  $("sync").addEventListener("click", connect);
+  $("calAct").addEventListener("click", connect);
+
+  // 開啟時：沒設定就提示；第一次用就請你連接；之前連過就顯示上次資料，等你點一下更新
+  if(!CLIENT_ID){ setSync("err","尚未設定"); banner("還沒有填 Google 用戶端 ID：請照 README 的步驟，把它貼進 config.js。"); calLoaded = true; }
+  else if(!signedBefore){ setSync("err","尚未連接"); banner("連接你的 Google 日曆，每天排程記下的消費就會自動出現在這裡（只讀取，不會修改）。", "連接 Google 日曆"); calLoaded = true; }
+  else if(!calLoaded){ setSync("err","點一下更新"); calLoaded = true; }
+
+  // 每 5 分鐘、或回到 App 時，登入還有效就自動更新
+  setInterval(()=>{ if(token && Date.now() < tokenExp && !document.hidden) fetchCal(); }, 5*60*1000);
+  document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && token && Date.now() < tokenExp) fetchCal(); });
+  window.addEventListener("online", ()=>{ if(token && Date.now() < tokenExp) fetchCal(); });
+
+  /* ================= 備份 ================= */
+  $("exportBtn").addEventListener("click", ()=>{
+    const blob = new Blob([JSON.stringify({app:"帳", version:1, exportedAt: new Date().toISOString(), tx: userTx}, null, 2)], {type:"application/json"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = `帳-備份-${todayISO()}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+  });
+  $("importBtn").addEventListener("click", ()=>$("importFile").click());
+  $("importFile").addEventListener("change", async e=>{
+    const f = e.target.files && e.target.files[0]; e.target.value = ""; if(!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      const rows = (Array.isArray(d) ? d : d.tx || []).filter(t=>t && (t.type==="in"||t.type==="cash") && Number(t.amt) > 0 && /^\d{4}-\d{2}-\d{2}/.test(String(t.date)))
+        .map(t=>({id:Number(t.id)||Date.now()+Math.random(), type:t.type, date:String(t.date).slice(0,10), amt:Math.round(Number(t.amt)), note:String(t.note||"").slice(0,40)}));
+      const have = new Set(userTx.map(t=>t.id)); const add = rows.filter(t=>!have.has(t.id));
+      userTx = userTx.concat(add); save(); refresh(true);
+      $("toastMsg").textContent = add.length ? `已匯入 ${add.length} 筆` : "沒有新的紀錄可以匯入";
+    } catch(err) { $("toastMsg").textContent = "這個檔案不是帳的備份"; }
+    lastDeleted = null; $("undoBtn").textContent = "好"; $("toast").classList.add("on");
+    clearTimeout(toastTimer); toastTimer = setTimeout(()=>$("toast").classList.remove("on"), 3500);
+  });
+
+  /* ================= 離線也能開 ================= */
+  if("serviceWorker" in navigator && location.protocol === "https:"){
+    window.addEventListener("load", ()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
+  }
+
+  refresh(false);
+</script>
+</body>
+</html>
