@@ -824,8 +824,16 @@
 
   const CLIENT_ID = String(window.GOOGLE_CLIENT_ID || "").trim();
   const SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
-  const CAL_CACHE = "zhang-cal-cache-v1", SIGNED = "zhang-signed";
+  const CAL_CACHE = "zhang-cal-cache-v1", SIGNED = "zhang-signed", TOKEN = "zhang-token", HINT = "zhang-hint";
   let token = null, tokenExp = 0, tokenClient = null, firstLoad = true, fetching = false;
+
+  // 登入憑證存在手機裡：App 關掉再打開，1 小時內不用重新登入（只有讀日曆的權限）
+  try {
+    const t = JSON.parse(localStorage.getItem(TOKEN));
+    if(t && t.token && t.exp > Date.now()){ token = t.token; tokenExp = t.exp; }
+  } catch(e) {}
+  const getLS = k => { try { return localStorage.getItem(k) || ""; } catch(e){ return ""; } };
+  function forgetToken(){ token = null; tokenExp = 0; try { localStorage.removeItem(TOKEN); } catch(e) {} }
 
   // 先顯示上次讀到的消費，離線也能看
   try {
@@ -848,7 +856,17 @@
       callback: resp => {
         if(!resp || resp.error){ onAuthError(resp && resp.error); return; }
         token = resp.access_token; tokenExp = Date.now() + (Number(resp.expires_in || 3600) - 60) * 1000;
-        try { localStorage.setItem(SIGNED, "1"); } catch(e) {}
+        try {
+          localStorage.setItem(SIGNED, "1");
+          localStorage.setItem(TOKEN, JSON.stringify({token, exp: tokenExp}));
+        } catch(e) {}
+        // 記住是哪個 Gmail（主日曆的 ID 就是 Gmail），下次登入直接用它，不再跳出選帳號
+        if(!getLS(HINT)){
+          fetch("https://www.googleapis.com/calendar/v3/calendars/primary", {headers: {Authorization: "Bearer " + token}})
+            .then(r => r.ok ? r.json() : {}).then(b => {
+              if(b && typeof b.id === "string" && b.id.includes("@")) try { localStorage.setItem(HINT, b.id); } catch(e) {}
+            }).catch(()=>{});
+        }
         fetchCal();
       },
       error_callback: err => onAuthError(err && err.type)
@@ -871,7 +889,9 @@
     if(!navigator.onLine){ setSync("err","離線中"); banner("現在沒有網路，先顯示上次讀到的消費。"); return; }
     if(!initClient()){ setSync("err","Google 登入元件沒載入"); banner("Google 登入元件還沒載入，請確認網路後再點一次。", "連接 Google 日曆"); return; }
     setSync("loading","登入中…");
-    tokenClient.requestAccessToken({prompt: signedBefore ? "" : "consent"});
+    const hint = getLS(HINT), opts = {prompt: getLS(SIGNED)==="1" ? "" : "consent"};
+    if(hint) opts.login_hint = hint;
+    tokenClient.requestAccessToken(opts);
   }
 
   async function fetchCal(){
@@ -887,7 +907,7 @@
         const qs = new URLSearchParams(pageToken ? {...base, pageToken} : base);
         const r = await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events?" + qs,
           {headers: {Authorization: "Bearer " + token}});
-        if(r.status === 401){ token = null; setSync("err","需要重新登入"); banner("Google 登入過期了，點一下重新連接。", "重新連接"); return; }
+        if(r.status === 401){ forgetToken(); setSync("err","需要重新登入"); banner("Google 登入過期了，點一下重新連接。", "重新連接"); return; }
         const body = await r.json().catch(()=>({}));
         if(!r.ok){
           const msg = String((body.error && body.error.message) || "");
@@ -921,6 +941,7 @@
   // 開啟時：沒設定就提示；第一次用就請你連接；之前連過就顯示上次資料，等你點一下更新
   if(!CLIENT_ID){ setSync("err","尚未設定"); banner("還沒有填 Google 用戶端 ID：請照 README 的步驟，把它貼進 config.js。"); calLoaded = true; }
   else if(!signedBefore){ setSync("err","尚未連接"); banner("連接你的 Google 日曆，每天排程記下的消費就會自動出現在這裡（只讀取，不會修改）。", "連接 Google 日曆"); calLoaded = true; }
+  else if(token && Date.now() < tokenExp){ fetchCal(); }
   else if(!calLoaded){ setSync("err","點一下更新"); calLoaded = true; }
 
   // 每 5 分鐘、或回到 App 時，登入還有效就自動更新
