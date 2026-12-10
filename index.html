@@ -88,6 +88,12 @@
   .quick button{flex:1;font:inherit;font-size:13px;font-weight:600;padding:8px 0;border-radius:99px;cursor:pointer;
     border:1px solid var(--line);background:transparent;color:var(--accent);font-variant-numeric:tabular-nums}
   .quick.out button{color:var(--out)}
+  .add select{font:inherit;font-size:16px;padding:0 8px;border-radius:10px;border:1px solid var(--line);
+    background:var(--card);color:var(--ink)}
+  .quick.pick button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  .bell{display:block;margin:10px auto 0;font:inherit;font-size:13px;font-weight:600;border:1px solid var(--line);
+    background:none;color:var(--ink);border-radius:99px;padding:8px 16px;min-height:40px;cursor:pointer}
+  .bell[hidden]{display:none}
   .hint{font-size:12px;color:var(--muted);margin:8px 0 0;min-height:1em}
   .hint.err{color:var(--warn)}
   .hint a{color:var(--accent);font-weight:600;cursor:pointer;text-decoration:underline}
@@ -212,6 +218,31 @@
       <p class="hint" id="inHint"></p>
     </section>
 
+    <section class="card" id="expCard">
+      <h2>🍱 記一筆消費</h2>
+      <p class="desc">直接寫進今天的「💰 記帳」日曆事件，已經有就合併進去。</p>
+      <div class="quick pick" id="expItems">
+        <button type="button" data-item="早餐" aria-pressed="false">早餐</button>
+        <button type="button" data-item="午餐" aria-pressed="false">午餐</button>
+        <button type="button" data-item="晚餐" aria-pressed="false">晚餐</button>
+        <button type="button" data-item="飲料" aria-pressed="false">飲料</button>
+        <button type="button" data-item="點心" aria-pressed="false">點心</button>
+      </div>
+      <input id="expNote" class="noteIn" type="text" maxlength="30" enterkeyhint="next"
+        placeholder="品項（上面點一個，或自己輸入）" aria-label="消費品項">
+      <div class="add">
+        <select id="expCat" aria-label="分類">
+          <option>餐飲</option><option>交通</option><option>購物</option><option>娛樂</option>
+          <option>生活</option><option>遊戲</option><option>其他</option>
+        </select>
+        <input id="expAmt" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done"
+          placeholder="金額" aria-label="消費金額">
+        <button type="button" id="expBtn" class="outBtn">記下</button>
+      </div>
+      <p class="hint" id="expHint"></p>
+      <button type="button" class="bell" id="pushBtn" hidden>🔔 開啟用餐提醒</button>
+    </section>
+
     <section class="card">
       <div class="chead">
         <h2 id="ctitle">消費佔比</h2>
@@ -249,7 +280,7 @@
       <button type="button" id="importBtn">匯入備份</button>
       <input type="file" id="importFile" accept="application/json,.json" hidden>
     </div>
-    <p class="note" id="footNote">消費來自你 Google 日曆的「💰 記帳」事件（只讀取）；資金和領錢存在這支手機裡，記得偶爾匯出備份。</p>
+    <p class="note" id="footNote">消費來自你 Google 日曆的「💰 記帳」事件，記下的消費也寫在那裡；資金和領錢存在這支手機裡，記得偶爾匯出備份。</p>
   </div>
 
   <!-- ================= 收支明細 ================= -->
@@ -806,7 +837,7 @@
         if(!m){ bad++; return; }
         const parts = (m[4] || "").split(/[，,]/).map(x=>x.trim()).filter(Boolean);
         const amt = Math.round(Number(m[3].replace(/,/g,"")));
-        if(!(amt > 0)){ bad++; return; }
+        if(!(amt > 0)) return;            // 例如「晚餐 NT$0（自己煮）」：不算錢，也不算讀不懂
         list.push({key: `${ev.id}-${i}`, cat: m[1].trim(), date, desc: m[2].trim(), amt,
                    pay: parts[0] || "", ref: parts.slice(1).join("，")});
       });
@@ -823,17 +854,20 @@
 
 
   const CLIENT_ID = String(window.GOOGLE_CLIENT_ID || "").trim();
-  const SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
+  // 讀日曆＋新增／修改事件（「記一筆消費」要寫進「💰 記帳」事件）
+  const EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+  const SCOPE = "https://www.googleapis.com/auth/calendar.readonly " + EVENTS_SCOPE;
   const CAL_CACHE = "zhang-cal-cache-v1", SIGNED = "zhang-signed", TOKEN = "zhang-token", HINT = "zhang-hint";
-  let token = null, tokenExp = 0, tokenClient = null, firstLoad = true, fetching = false;
+  let token = null, tokenExp = 0, canWrite = false, tokenClient = null, firstLoad = true, fetching = false;
+  let pending = null;          // 登入完成後要接著做的事（例如記下消費）
 
-  // 登入憑證存在手機裡：App 關掉再打開，1 小時內不用重新登入（只有讀日曆的權限）
+  // 登入憑證存在手機裡：App 關掉再打開，1 小時內不用重新登入（只能讀寫日曆事件）
   try {
     const t = JSON.parse(localStorage.getItem(TOKEN));
-    if(t && t.token && t.exp > Date.now()){ token = t.token; tokenExp = t.exp; }
+    if(t && t.token && t.exp > Date.now()){ token = t.token; tokenExp = t.exp; canWrite = !!t.w; }
   } catch(e) {}
   const getLS = k => { try { return localStorage.getItem(k) || ""; } catch(e){ return ""; } };
-  function forgetToken(){ token = null; tokenExp = 0; try { localStorage.removeItem(TOKEN); } catch(e) {} }
+  function forgetToken(){ token = null; tokenExp = 0; canWrite = false; try { localStorage.removeItem(TOKEN); } catch(e) {} }
 
   // 先顯示上次讀到的消費，離線也能看
   try {
@@ -856,9 +890,10 @@
       callback: resp => {
         if(!resp || resp.error){ onAuthError(resp && resp.error); return; }
         token = resp.access_token; tokenExp = Date.now() + (Number(resp.expires_in || 3600) - 60) * 1000;
+        canWrite = google.accounts.oauth2.hasGrantedAllScopes(resp, EVENTS_SCOPE);
         try {
           localStorage.setItem(SIGNED, "1");
-          localStorage.setItem(TOKEN, JSON.stringify({token, exp: tokenExp}));
+          localStorage.setItem(TOKEN, JSON.stringify({token, exp: tokenExp, w: canWrite}));
         } catch(e) {}
         // 記住是哪個 Gmail（主日曆的 ID 就是 Gmail），下次登入直接用它，不再跳出選帳號
         if(!getLS(HINT)){
@@ -867,7 +902,8 @@
               if(b && typeof b.id === "string" && b.id.includes("@")) try { localStorage.setItem(HINT, b.id); } catch(e) {}
             }).catch(()=>{});
         }
-        fetchCal();
+        const next = pending; pending = null;
+        if(next) next(); else fetchCal();
       },
       error_callback: err => onAuthError(err && err.type)
     });
@@ -875,6 +911,7 @@
   }
 
   function onAuthError(type){
+    if(pending){ pending = null; showHint("expHint", "沒有登入成功，這筆還沒記下，請再按一次「記下」。", true); }
     $("calBanner").classList.remove("soft");
     if(type === "popup_failed_to_open"){ setSync("err","登入視窗被擋"); banner("瀏覽器擋住了 Google 登入視窗，請允許這個網站開啟彈出視窗後再試一次。", "連接 Google 日曆"); }
     else if(type === "popup_closed"){ setSync("err","尚未登入"); banner("登入視窗被關掉了，要讀日曆請再連接一次。", "連接 Google 日曆"); }
@@ -883,15 +920,19 @@
   }
 
   // 一定要由點擊觸發，Google 登入視窗才不會被擋
-  function connect(){
-    if(!CLIENT_ID){ setSync("err","尚未設定"); banner("還沒有填 Google 用戶端 ID：請照 README 的步驟，把它貼進 config.js。"); return; }
-    if(token && Date.now() < tokenExp){ fetchCal(); return; }
-    if(!navigator.onLine){ setSync("err","離線中"); banner("現在沒有網路，先顯示上次讀到的消費。"); return; }
-    if(!initClient()){ setSync("err","Google 登入元件沒載入"); banner("Google 登入元件還沒載入，請確認網路後再點一次。", "連接 Google 日曆"); return; }
+  // next：登入完成後要做的事；needWrite：要能寫日曆（舊的只讀登入會再請你同意一次）
+  function connect(next, needWrite){
+    if(typeof next !== "function") next = null;
+    if(!CLIENT_ID){ setSync("err","尚未設定"); banner("還沒有填 Google 用戶端 ID：請照 README 的步驟，把它貼進 config.js。"); return false; }
+    if(token && Date.now() < tokenExp && (!needWrite || canWrite)){ next ? next() : fetchCal(); return true; }
+    if(!navigator.onLine){ setSync("err","離線中"); banner("現在沒有網路，先顯示上次讀到的消費。"); return false; }
+    if(!initClient()){ setSync("err","Google 登入元件沒載入"); banner("Google 登入元件還沒載入，請確認網路後再點一次。", "連接 Google 日曆"); return false; }
     setSync("loading","登入中…");
+    pending = next;
     const hint = getLS(HINT), opts = {prompt: getLS(SIGNED)==="1" ? "" : "consent"};
     if(hint) opts.login_hint = hint;
     tokenClient.requestAccessToken(opts);
+    return true;
   }
 
   async function fetchCal(){
@@ -938,9 +979,163 @@
   $("sync").addEventListener("click", connect);
   $("calAct").addEventListener("click", connect);
 
+  /* ================= 記一筆消費：寫進今天的「💰 記帳」事件 ================= */
+  const CAL_API = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+  const isLedger = ev => { const t = String(ev.summary || ""); return ev.status !== "cancelled" && (/記帳\s*NT\$/.test(t) || t.includes("💰")); };
+  const nt = n => "NT$" + Math.round(n).toLocaleString("en-US");
+  let saving = false;
+
+  function pickItem(name){
+    document.querySelectorAll("#expItems button").forEach(b => b.setAttribute("aria-pressed", b.dataset.item === name));
+    if(name) $("expNote").value = name;
+  }
+  $("expItems").addEventListener("click", e=>{
+    const b = e.target.closest("button[data-item]"); if(!b) return;
+    pickItem(b.dataset.item); $("expAmt").focus();
+  });
+  $("expNote").addEventListener("input", ()=>pickItem(null));
+  $("expAmt").addEventListener("input", e=>{
+    const raw = e.target.value.replace(/[^\d]/g,"");
+    e.target.value = raw ? Number(raw).toLocaleString("zh-TW") : "";
+    e.target.classList.remove("bad"); if($("expHint").classList.contains("err")) showHint("expHint", "");
+  });
+
+  async function calFetch(url, opt){
+    const r = await fetch(url, {...opt, headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"}});
+    if(r.status === 401){ forgetToken(); throw new Error("auth"); }
+    const body = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error((body.error && body.error.message) || ("HTTP " + r.status));
+    return body;
+  }
+
+  async function writeExpense(cat, item, amt){
+    const now = new Date(), day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()), day1 = new Date(day0);
+    day1.setDate(day1.getDate() + 1);
+    const date = todayISO(), iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+    const line = `[${cat}] ${item} ${nt(amt)}（手動記帳）`;
+    const qs = new URLSearchParams({timeMin: rfc(day0), timeMax: rfc(day1), q: "記帳", singleEvents: "true", maxResults: "50"});
+    const found = ((await calFetch(CAL_API + "?" + qs)).items || [])
+      .filter(ev => isLedger(ev) && ev.start && ev.start.date === date);
+    if(found.length){
+      const ev = found[0], old = toText(ev.description || "").replace(/\s+$/,"");
+      let title = String(ev.summary || "");
+      title = /記帳\s*NT\$[\d,]+/.test(title)
+        ? title.replace(/(記帳\s*NT\$)([\d,]+)/, (m, a, n) => a + (Number(n.replace(/,/g,"")) + amt).toLocaleString("en-US"))
+        : `💰 記帳 ${nt(amt)}`;
+      await calFetch(`${CAL_API}/${encodeURIComponent(ev.id)}`, {method: "PATCH",
+        body: JSON.stringify({summary: title, description: old ? old + "\n" + line : line})});
+    } else {
+      await calFetch(CAL_API, {method: "POST", body: JSON.stringify({
+        summary: `💰 記帳 ${nt(amt)}`, description: line,
+        start: {date}, end: {date: iso(day1)}, colorId: "5", transparency: "transparent",
+        reminders: {useDefault: false, overrides: []}})});
+    }
+  }
+
+  function submitExpense(){
+    if(saving) return;
+    const item = $("expNote").value.replace(/[\[\]【】（）()\n]/g," ").replace(/\s+/g," ").trim();
+    const cat = $("expCat").value, amt = parseAmt($("expAmt").value);
+    if(!item){ showHint("expHint", "請點一個品項，或自己輸入", true); $("expNote").focus(); return; }
+    if(!Number.isFinite(amt) || amt <= 0){ $("expAmt").classList.add("bad"); showHint("expHint", "請輸入大於 0 的金額", true); $("expAmt").focus(); return; }
+    if(amt > 1000000){ $("expAmt").classList.add("bad"); showHint("expHint", "金額太大了，請再確認一次", true); return; }
+    const run = async ()=>{
+      saving = true; $("expBtn").disabled = true; showHint("expHint", "寫入日曆中…");
+      try {
+        await writeExpense(cat, item, amt);
+        $("expAmt").value = ""; $("expNote").value = ""; pickItem(null);
+        showHint("expHint", `已記下 ${esc(item)} ${fmt(amt)}・<a data-go="1">看收支明細</a>`);
+        fetchCal();
+      } catch(e) {
+        const msg = e.message === "auth" ? "Google 登入過期了，請再按一次「記下」。"
+          : /insufficient|scope|permission/i.test(e.message) ? "還沒有允許寫入日曆，請再按一次「記下」並同意。"
+          : "寫入失敗：" + String(e.message).slice(0, 80);
+        if(/insufficient|scope|permission/i.test(e.message)) canWrite = false;
+        showHint("expHint", esc(msg), true);
+      } finally { saving = false; $("expBtn").disabled = false; }
+    };
+    if(!connect(run, true) && !pending) showHint("expHint", "現在連不上 Google，這筆還沒記下。", true);
+    else if(pending) showHint("expHint", "登入 Google 中…");
+  }
+  $("expBtn").addEventListener("click", submitExpense);
+  $("expAmt").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); submitExpense(); } });
+  $("expNote").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); $("expAmt").focus(); } });
+  $("expHint").addEventListener("click", e=>{ if(e.target.closest("[data-go]")) goPage(1); });
+
+  // 從通知點進來：?add=午餐 → 選好品項、游標放在金額
+  function openAdd(name){
+    if(!name) return;
+    if(cur !== 0) goPage(0);
+    pickItem(name);
+    $("expCard").scrollIntoView({behavior: reduceMotion.matches ? "auto" : "smooth", block: "center"});
+    setTimeout(()=>$("expAmt").focus(), 350);
+  }
+  { const q = new URLSearchParams(location.search).get("add");
+    if(q){ history.replaceState(null, "", location.pathname); setTimeout(()=>openAdd(q.slice(0,10)), 300); } }
+  /* ================= 用餐提醒（推播） ================= */
+  // 推播伺服器（Cloudflare Worker）每天定時送一個空的推播，service worker 收到後跳出「午餐／晚餐花多少？」
+  const PUSH_URL = String(window.PUSH_URL || "").trim().replace(/\/+$/, "");
+  const VAPID = String(window.VAPID_PUBLIC_KEY || "").trim();
+  const pushOK = !!(PUSH_URL && VAPID && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window
+    && location.protocol === "https:");
+  const b64u = str => { const s = (str + "===".slice((str.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/");
+    return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+  let pushBusy = false;
+
+  async function currentSub(){ const reg = await navigator.serviceWorker.ready; return reg.pushManager.getSubscription(); }
+  async function pushState(){
+    if(!pushOK) return;
+    const sub = await currentSub().catch(()=>null), on = !!sub && Notification.permission === "granted";
+    $("pushBtn").hidden = false; $("pushBtn").dataset.on = on ? "1" : "";
+    $("pushBtn").textContent = on ? "🔕 關閉用餐提醒" : "🔔 開啟用餐提醒";
+  }
+  async function togglePush(){
+    if(pushBusy) return;
+    if($("pushBtn").dataset.on){
+      pushBusy = true;
+      try {
+        const sub = await currentSub();
+        if(sub){
+          fetch(PUSH_URL + "/unsubscribe", {method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({endpoint: sub.endpoint})}).catch(()=>{});
+          await sub.unsubscribe();
+        }
+        showHint("expHint", "已關閉用餐提醒。");
+      } catch(e) { showHint("expHint", "關閉失敗，請再試一次。", true); }
+      finally { pushBusy = false; pushState(); }
+      return;
+    }
+    // 要先登入 Google：伺服器用它確認是你本人
+    if(!(token && Date.now() < tokenExp)){
+      connect(()=>{ showHint("expHint", "登入好了，請再按一次「開啟用餐提醒」。"); fetchCal(); });
+      return;
+    }
+    pushBusy = true;
+    try {
+      const perm = await Notification.requestPermission();
+      if(perm !== "granted"){ showHint("expHint", "沒有允許通知。要開啟的話，到手機設定 → 應用程式 →「帳」→ 通知，打開後再按一次。", true); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = (await reg.pushManager.getSubscription()) ||
+        await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u(VAPID)});
+      const r = await fetch(PUSH_URL + "/subscribe", {method: "POST",
+        headers: {"Content-Type": "application/json", Authorization: "Bearer " + token},
+        body: JSON.stringify({sub: sub.toJSON()})});
+      if(!r.ok){ await sub.unsubscribe().catch(()=>{}); throw new Error("HTTP " + r.status); }
+      showHint("expHint", "已開啟：每天中午 12:30、晚上 7:00 會提醒你記帳。");
+    } catch(e) {
+      showHint("expHint", "開啟提醒失敗：" + esc(String(e.message || e).slice(0, 80)), true);
+    } finally { pushBusy = false; pushState(); }
+  }
+  $("pushBtn").addEventListener("click", togglePush);
+  pushState();
+
+  if(navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", e=>{
+    if(e.data && e.data.type === "add") openAdd(String(e.data.item || "").slice(0,10));
+  });
+
   // 開啟時：沒設定就提示；第一次用就請你連接；之前連過就顯示上次資料，等你點一下更新
   if(!CLIENT_ID){ setSync("err","尚未設定"); banner("還沒有填 Google 用戶端 ID：請照 README 的步驟，把它貼進 config.js。"); calLoaded = true; }
-  else if(!signedBefore){ setSync("err","尚未連接"); banner("連接你的 Google 日曆，每天排程記下的消費就會自動出現在這裡（只讀取，不會修改）。", "連接 Google 日曆"); calLoaded = true; }
+  else if(!signedBefore){ setSync("err","尚未連接"); banner("連接你的 Google 日曆，每天排程記下的消費就會自動出現在這裡，也能直接在這裡記一筆。", "連接 Google 日曆"); calLoaded = true; }
   else if(token && Date.now() < tokenExp){ fetchCal(); }
   else if(!calLoaded){ setSync("err","點一下更新"); calLoaded = true; }
 

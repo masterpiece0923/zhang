@@ -1,5 +1,5 @@
 // 讓「帳」沒有網路也能打開：App 本身的檔案先存在手機裡，日曆資料不經過這裡
-const VERSION = "zhang-v2";
+const VERSION = "zhang-v3";
 const SHELL = ["./", "index.html", "config.js", "manifest.webmanifest",
   "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"];
 
@@ -20,4 +20,32 @@ self.addEventListener("fetch", e => {
     caches.open(VERSION).then(c => c.put(e.request, copy));
     return res;
   }).catch(() => caches.match(e.request).then(r => r || caches.match("index.html"))));
+});
+
+// 用餐提醒：推播伺服器送來的是空推播，依手機時間決定是午餐還是晚餐
+self.addEventListener("push", e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_) {}
+  const h = new Date().getHours();
+  const item = d.item || (h < 16 ? "午餐" : "晚餐");
+  e.waitUntil(self.registration.showNotification(`🍱 ${item}花多少？`, {
+    body: "點一下直接記在「帳」裡",
+    icon: "icon-192.png",
+    badge: "icon-192.png",
+    tag: "meal",
+    renotify: true,
+    data: { item }
+  }));
+});
+
+// 點通知：App 開著就切過去並打開記帳，沒開就打開 App
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const item = (e.notification.data && e.notification.data.item) || "";
+  const url = new URL("./?add=" + encodeURIComponent(item), self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
+    const c = list.find(w => w.url.startsWith(self.registration.scope));
+    if (c) { c.postMessage({ type: "add", item }); return c.focus(); }
+    return self.clients.openWindow(url);
+  }));
 });
