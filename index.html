@@ -280,7 +280,7 @@
       <button type="button" id="importBtn">匯入備份</button>
       <input type="file" id="importFile" accept="application/json,.json" hidden>
     </div>
-    <p class="note" id="footNote">消費來自你 Google 日曆的「💰 記帳」事件，記下的消費也寫在那裡；資金和領錢存在這支手機裡，記得偶爾匯出備份。<br><span id="ver"></span></p>
+    <p class="note" id="footNote">消費來自你 Google 日曆的「💰 記帳」事件，資金和領錢存在「💵 收支紀錄」事件，換手機或重裝都不會不見。<br><span id="ver"></span></p>
   </div>
 
   <!-- ================= 收支明細 ================= -->
@@ -527,7 +527,7 @@
     const ex = pick(expenses, true).map(e=>({key:"e"+e.key, kind:"exp", date:e.date, amt:e.amt, title:e.desc,
       sub:[e.cat, e.pay, e.ref].filter(Boolean).join(" · "), cat:e.cat, order:0}));
     const us = pick(userTx, true).map(t=>({key:"u"+t.id, id:t.id, kind:t.type, date:t.date, amt:t.amt, title:t.note,
-      sub: t.type==="in" ? "收入 · 手動輸入" : "領錢 · 現金", cat: t.type==="in" ? null : "領錢", order:t.id}));
+      sub: (t.type==="in" ? "收入 · 手動輸入" : "領錢 · 現金") + (t.s ? "" : " · 還沒存到日曆"), cat: t.type==="in" ? null : "領錢", order:t.id}));
     return [...ex, ...us].sort((a,b)=> b.date.localeCompare(a.date) || b.order-a.order);
   }
 
@@ -657,8 +657,8 @@
       if(!Number.isFinite(v) || v <= 0){ inp.classList.add("bad"); showHint(hint, "請輸入大於 0 的金額", true); inp.focus(); return; }
       if(v > 10000000){ inp.classList.add("bad"); showHint(hint, "金額太大了，請再確認一次", true); return; }
       const n = $(note).value.trim() || defNote, id = Date.now();
-      userTx.push({id, type, date: todayISO(), amt:v, note:n});
-      newKey = "u"+id; save();
+      userTx.push({id, type, date: todayISO(), amt:v, note:n});   // 先記在手機，接著存到日曆
+      newKey = "u"+id; save(); pushFunds();
       inp.value = ""; $(note).value = ""; inp.classList.remove("bad");
       showHint(hint, `已${verb} ${fmt(v)}（${esc(n)}）・<a data-go="1">看收支明細</a>`);
       refresh(true);
@@ -686,7 +686,8 @@
     const b = e.target.closest(".del"); if(!b) return;
     const id = Number(b.dataset.id), i = userTx.findIndex(t=>t.id===id); if(i<0) return;
     lastDeleted = {item: userTx[i], index: i};
-    userTx.splice(i,1); save(); refresh(true);
+    if(userTx[i].s){ delQueue.push({id, date: userTx[i].date}); saveDel(); }   // 已在日曆上：記下來，存的時候從日曆刪掉
+    userTx.splice(i,1); save(); refresh(true); pushFunds();
     $("toastMsg").textContent = `已刪除 ${lastDeleted.item.note} ${fmt(lastDeleted.item.amt)}`;
     $("undoBtn").textContent = "復原";
     $("toast").classList.add("on");
@@ -694,8 +695,11 @@
   });
   $("undoBtn").addEventListener("click", ()=>{
     if(!lastDeleted){ $("toast").classList.remove("on"); return; }
-    userTx.splice(lastDeleted.index, 0, lastDeleted.item);
-    newKey = "u"+lastDeleted.item.id; lastDeleted = null; save(); refresh(true);
+    const it = lastDeleted.item, q = delQueue.findIndex(d=>d.id===it.id);
+    if(q >= 0){ delQueue.splice(q,1); saveDel(); }      // 還沒從日曆刪掉：取消刪除就好
+    else delete it.s;                                   // 已經刪掉了：重新存回日曆
+    userTx.splice(lastDeleted.index, 0, it);
+    newKey = "u"+it.id; lastDeleted = null; save(); refresh(true); pushFunds();
     $("toast").classList.remove("on");
   });
 
@@ -940,44 +944,58 @@
     setSync("loading","讀取日曆中…");
     const now = new Date(), end = new Date(now.getFullYear(), now.getMonth()+1, 1);
     const [y,m,d] = START.split("-").map(Number);
-    const base = {timeMin: rfc(new Date(y, m-1, d)), timeMax: rfc(end), q: "記帳",
+    const base = {timeMin: rfc(new Date(y, m-1, d)), timeMax: rfc(end),
                   singleEvents: "true", orderBy: "startTime", maxResults: "250"};
     try {
-      let items = [], pageToken = "";
-      for(let page = 0; page < 8; page++){
-        const qs = new URLSearchParams(pageToken ? {...base, pageToken} : base);
-        const r = await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events?" + qs,
-          {headers: {Authorization: "Bearer " + token}});
-        if(r.status === 401){ forgetToken(); setSync("err","需要重新登入"); banner("Google 登入過期了，點一下重新連接。", "重新連接"); return; }
-        const body = await r.json().catch(()=>({}));
-        if(!r.ok){
-          const msg = String((body.error && body.error.message) || "");
-          $("calBanner").classList.remove("soft");
-          if(r.status === 403 && /has not been used|disabled/i.test(msg)){ setSync("err","日曆 API 未啟用"); banner("Google Cloud 專案還沒啟用 Google Calendar API，請照 README 第 2 步啟用。"); }
-          else if(r.status === 403){ setSync("err","沒有權限"); banner("Google 拒絕讀取日曆：" + msg.slice(0,140), "重新連接"); }
-          else { setSync("err","讀取失敗"); banner("讀取日曆失敗（" + r.status + "），請稍後再試。", "重新讀取"); }
-          return;
+      const got = {};
+      for(const q of ["記帳", FUNDS_WORD]){            // 消費（💰 記帳）和資金／領錢（💵 收支紀錄）
+        let items = [], pageToken = "";
+        for(let page = 0; page < 8; page++){
+          const qs = new URLSearchParams(pageToken ? {...base, q, pageToken} : {...base, q});
+          const r = await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events?" + qs,
+            {headers: {Authorization: "Bearer " + token}});
+          if(r.status === 401){ forgetToken(); setSync("err","需要重新登入"); banner("Google 登入過期了，點一下重新連接。", "重新連接"); return; }
+          const body = await r.json().catch(()=>({}));
+          if(!r.ok){
+            const msg = String((body.error && body.error.message) || "");
+            $("calBanner").classList.remove("soft");
+            if(r.status === 403 && /has not been used|disabled/i.test(msg)){ setSync("err","日曆 API 未啟用"); banner("Google Cloud 專案還沒啟用 Google Calendar API，請照 README 第 2 步啟用。"); }
+            else if(r.status === 403){ setSync("err","沒有權限"); banner("Google 拒絕讀取日曆：" + msg.slice(0,140), "重新連接"); }
+            else { setSync("err","讀取失敗"); banner("讀取日曆失敗（" + r.status + "），請稍後再試。", "重新讀取"); }
+            return;
+          }
+          items = items.concat(body.items || []);
+          pageToken = body.nextPageToken || "";
+          if(!pageToken) break;
         }
-        items = items.concat(body.items || []);
-        pageToken = body.nextPageToken || "";
-        if(!pageToken) break;
+        got[q] = items;
       }
-      const res = parseEvents(items);
+      const res = parseEvents(got["記帳"]);
       expenses = res.list; unparsed = res.bad; calLoaded = true;
+      mergeFunds(parseFunds(got[FUNDS_WORD]));
       const at = Date.now();
       try { localStorage.setItem(CAL_CACHE, JSON.stringify({list: expenses, bad: unparsed, at})); } catch(e) {}
       setSync("ok", `日曆 ${hhmm(at)} 更新`);
-      banner(unparsed ? `日曆裡有 ${unparsed} 行記帳格式讀不懂，沒有算進去。` : "");
-      $("calBanner").classList.toggle("soft", !!unparsed);
+      const pend = pendingCount();
+      if(pend){
+        $("calBanner").classList.remove("soft");
+        banner(`有 ${pend} 筆資金／領錢還沒存到日曆，點一下存進去。`, "存到日曆");
+      } else {
+        banner(unparsed ? `日曆裡有 ${unparsed} 行記帳格式讀不懂，沒有算進去。` : "");
+        $("calBanner").classList.toggle("soft", !!unparsed);
+      }
       refresh(!firstLoad, firstLoad); firstLoad = false;
+      if(pend && canWrite && token && Date.now() < tokenExp) setTimeout(syncFunds, 0);   // 能寫就自動補存
     } catch(e) {
       setSync("err", navigator.onLine ? "連不上日曆" : "離線中");
       banner(expenses.length ? "暫時連不上 Google 日曆，先顯示上次讀到的消費。" : "暫時連不上 Google 日曆，請確認網路後再試。", "重新讀取");
     } finally { fetching = false; }
   }
 
-  $("sync").addEventListener("click", connect);
-  $("calAct").addEventListener("click", connect);
+  // 有資金／領錢還沒存到日曆：點一下就存（要能寫日曆）；不然就是重新讀取
+  const syncClick = () => pendingCount() ? pushFunds() : connect();
+  $("sync").addEventListener("click", syncClick);
+  $("calAct").addEventListener("click", syncClick);
 
   /* ================= 記一筆消費：寫進今天的「💰 記帳」事件 ================= */
   const CAL_API = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
@@ -1062,6 +1080,95 @@
   $("expNote").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); $("expAmt").focus(); } });
   $("expHint").addEventListener("click", e=>{ if(e.target.closest("[data-go]")) goPage(1); });
 
+  /* ================= 資金／領錢存在日曆：每天一個「💵 收支紀錄」事件 ================= */
+  // 每行一筆：「[資金] 薪水 NT$5,000（#1733812345678）」「[領錢] ATM NT$1,000（#…）」，# 後面是這筆的編號
+  // 手機裡先記著（沒存到日曆的沒有 s 標記），登入能寫日曆時再存上去；要刪的編號記在 DEL 裡，存的時候一起刪
+  const FUNDS_WORD = "收支紀錄", DEL = "zhang-del-v1";
+  const FUNDS_CAT = {in: "資金", cash: "領錢"};
+  let delQueue = [];
+  try { const v = JSON.parse(localStorage.getItem(DEL)); if(Array.isArray(v)) delQueue = v; } catch(e) {}
+  const saveDel = () => { try { localStorage.setItem(DEL, JSON.stringify(delQueue)); } catch(e) {} };
+  const pendingCount = () => userTx.filter(t => !t.s).length + delQueue.length;
+  const isFundsEv = ev => ev.status !== "cancelled" && String(ev.summary || "").includes(FUNDS_WORD);
+  const cleanNote = t => String(t).replace(/[\[\]【】（）()#\n]/g, " ").replace(/\s+/g, " ").trim() || "（無備註）";
+  const fundsLine = t => `[${FUNDS_CAT[t.type]}] ${cleanNote(t.note)} ${nt(t.amt)}（#${t.id}）`;
+
+  function parseFundsText(text, date){
+    const out = [];
+    String(text).split(/\n+/).map(l => l.trim()).filter(Boolean).forEach(line => {
+      const m = line.match(LINE); if(!m) return;
+      const type = m[1].trim() === "資金" ? "in" : m[1].trim() === "領錢" ? "cash" : null; if(!type) return;
+      const idm = String(m[4] || "").match(/#(\d+)/), amt = Math.round(Number(m[3].replace(/,/g, "")));
+      if(!(amt > 0)) return;
+      out.push({id: idm ? Number(idm[1]) : Number(date.replace(/-/g, "")) * 1000 + out.length, type, date, amt,
+                note: m[2].trim(), s: 1, line});
+    });
+    return out;
+  }
+  function parseFunds(items){
+    const list = [];
+    (items || []).filter(isFundsEv).forEach(ev => {
+      const date = String((ev.start && (ev.start.date || ev.start.dateTime)) || "").slice(0, 10);
+      if(/^\d{4}-\d{2}-\d{2}$/.test(date)) list.push(...parseFundsText(toText(ev.description || ""), date));
+    });
+    return list;
+  }
+  // 日曆上的為準，加上手機裡還沒存上去的；還在等刪除的先藏起來
+  function mergeFunds(fromCal){
+    const dels = new Set(delQueue.map(d => d.id)), onCal = new Set(fromCal.map(t => t.id));
+    const local = userTx.filter(t => !t.s && !onCal.has(t.id));
+    userTx = fromCal.filter(t => !dels.has(t.id)).map(({line, ...t}) => t).concat(local);
+    save();
+  }
+
+  // 改某一天的「💵 收支紀錄」事件：加上 add 這些筆、拿掉 removeIds 這些編號
+  async function writeFundsDay(date, add, removeIds){
+    const d0 = new Date(date + "T00:00:00"), d1 = new Date(d0); d1.setDate(d1.getDate() + 1);
+    const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+    const qs = new URLSearchParams({timeMin: rfc(d0), timeMax: rfc(d1), q: FUNDS_WORD, singleEvents: "true", maxResults: "50"});
+    const ev = ((await calFetch(CAL_API + "?" + qs)).items || []).find(e => isFundsEv(e) && e.start && e.start.date === date);
+    const keep = ev ? parseFundsText(toText(ev.description || ""), date).filter(t => !removeIds.has(t.id)) : [];
+    const have = new Set(keep.map(t => t.id));
+    const rows = keep.map(t => t.line).concat(add.filter(t => !have.has(t.id)).map(fundsLine));
+    const all = parseFundsText(rows.join("\n"), date);
+    const inS = all.filter(t => t.type === "in").reduce((s, t) => s + t.amt, 0);
+    const cashS = all.filter(t => t.type === "cash").reduce((s, t) => s + t.amt, 0);
+    const title = "💵 " + FUNDS_WORD + " " + [inS && `資金 ${nt(inS)}`, cashS && `領錢 ${nt(cashS)}`].filter(Boolean).join("・");
+    if(ev && !rows.length) return calFetch(`${CAL_API}/${encodeURIComponent(ev.id)}`, {method: "DELETE"});
+    if(ev) return calFetch(`${CAL_API}/${encodeURIComponent(ev.id)}`, {method: "PATCH",
+      body: JSON.stringify({summary: title, description: rows.join("\n")})});
+    if(rows.length) return calFetch(CAL_API, {method: "POST", body: JSON.stringify({
+      summary: title, description: rows.join("\n"), start: {date}, end: {date: iso(d1)},
+      colorId: "10", transparency: "transparent", reminders: {useDefault: false, overrides: []}})});
+  }
+
+  let syncing = false;
+  async function syncFunds(){
+    if(syncing) return; syncing = true;
+    const up = userTx.filter(t => !t.s), dels = delQueue.slice();
+    const dates = [...new Set(up.map(t => t.date).concat(dels.map(d => d.date)))].sort();
+    let failed = "";
+    for(const date of dates){
+      try {
+        await writeFundsDay(date, up.filter(t => t.date === date), new Set(dels.filter(d => d.date === date).map(d => d.id)));
+        up.filter(t => t.date === date).forEach(t => { t.s = 1; });
+        const done = new Set(dels.filter(d => d.date === date).map(d => d.id));
+        delQueue = delQueue.filter(d => !done.has(d.id));
+      } catch(e) { failed = e.message; break; }
+    }
+    save(); saveDel(); syncing = false;
+    if(failed){
+      if(/insufficient|scope|permission/i.test(failed)) canWrite = false;
+      $("calBanner").classList.remove("soft");
+      banner(failed === "auth" ? "Google 登入過期了，資金／領錢還沒存到日曆，點一下重新連接。"
+        : "資金／領錢存到日曆失敗：" + String(failed).slice(0, 80), "存到日曆");
+      return;
+    }
+    fetchCal();
+  }
+  // 有東西要存：能寫就直接存，不能寫就請你登入（一定要在點擊裡呼叫，登入視窗才不會被擋）
+  function pushFunds(){ if(pendingCount()) connect(syncFunds, true); }
+
   // 從通知點進來：?add=午餐 → 選好品項、游標放在金額
   function openAdd(name){
     if(!name) return;
@@ -1145,7 +1252,7 @@
     } finally { pushBusy = false; pushState(); }
   }
   $("pushBtn").addEventListener("click", togglePush);
-  $("ver").textContent = "版本 v6";            // 改版時和 sw.js 的 VERSION 一起改
+  $("ver").textContent = "版本 v7";            // 改版時和 sw.js 的 VERSION 一起改
   pushState();
   document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && !pushBusy) pushState(); });
 
@@ -1181,6 +1288,10 @@
         .map(t=>({id:Number(t.id)||Date.now()+Math.random(), type:t.type, date:String(t.date).slice(0,10), amt:Math.round(Number(t.amt)), note:String(t.note||"").slice(0,40)}));
       const have = new Set(userTx.map(t=>t.id)); const add = rows.filter(t=>!have.has(t.id));
       userTx = userTx.concat(add); save(); refresh(true);
+      if(add.length){
+        if(token && Date.now() < tokenExp && canWrite) syncFunds();
+        else { $("calBanner").classList.remove("soft"); banner(`有 ${pendingCount()} 筆資金／領錢還沒存到日曆，點一下存進去。`, "存到日曆"); }
+      }
       $("toastMsg").textContent = add.length ? `已匯入 ${add.length} 筆` : "沒有新的紀錄可以匯入";
     } catch(err) { $("toastMsg").textContent = "這個檔案不是帳的備份"; }
     lastDeleted = null; $("undoBtn").textContent = "好"; $("toast").classList.add("on");
