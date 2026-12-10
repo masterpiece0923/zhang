@@ -280,7 +280,7 @@
       <button type="button" id="importBtn">匯入備份</button>
       <input type="file" id="importFile" accept="application/json,.json" hidden>
     </div>
-    <p class="note" id="footNote">消費來自你 Google 日曆的「💰 記帳」事件，記下的消費也寫在那裡；資金和領錢存在這支手機裡，記得偶爾匯出備份。</p>
+    <p class="note" id="footNote">消費來自你 Google 日曆的「💰 記帳」事件，記下的消費也寫在那裡；資金和領錢存在這支手機裡，記得偶爾匯出備份。<br><span id="ver"></span></p>
   </div>
 
   <!-- ================= 收支明細 ================= -->
@@ -1076,8 +1076,14 @@
   // 推播伺服器（Cloudflare Worker）每天定時送一個空的推播，service worker 收到後跳出「午餐／晚餐花多少？」
   const PUSH_URL = String(window.PUSH_URL || "").trim().replace(/\/+$/, "");
   const VAPID = String(window.VAPID_PUBLIC_KEY || "").trim();
-  const pushOK = !!(PUSH_URL && VAPID && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window
-    && location.protocol === "https:");
+  const pushOK = !!(PUSH_URL && VAPID);
+  // 這支手機缺什麼（缺了就沒辦法收推播）
+  const pushMissing = () => [
+    location.protocol !== "https:" && "https 網址",
+    !("serviceWorker" in navigator) && "Service Worker",
+    !("PushManager" in window) && "推播（PushManager）",
+    !("Notification" in window) && "通知（Notification）",
+  ].filter(Boolean);
   const b64u = str => { const s = (str + "===".slice((str.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/");
     return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
   let pushBusy = false;
@@ -1086,6 +1092,7 @@
   async function pushState(){
     if(!pushOK) return;
     $("pushBtn").hidden = false;              // 先顯示按鈕；新版第一次打開時 service worker 可能要等一下才好
+    if(pushMissing().length) return;
     const reg = await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(null), 4000))]);
     const sub = reg ? await reg.pushManager.getSubscription().catch(()=>null) : null;
     const on = !!sub && Notification.permission === "granted";
@@ -1094,6 +1101,8 @@
   }
   async function togglePush(){
     if(pushBusy) return;
+    const miss = pushMissing();
+    if(miss.length){ showHint("expHint", "這個瀏覽器不支援推播（缺：" + esc(miss.join("、")) + "）。請用 Android 的 Chrome 打開，並從「安裝應用程式」裝的圖示開啟。", true); return; }
     if($("pushBtn").dataset.on){
       pushBusy = true;
       try {
@@ -1130,6 +1139,7 @@
     } finally { pushBusy = false; pushState(); }
   }
   $("pushBtn").addEventListener("click", togglePush);
+  $("ver").textContent = "版本 v5";            // 改版時和 sw.js 的 VERSION 一起改
   pushState();
   document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && !pushBusy) pushState(); });
 

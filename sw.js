@@ -1,5 +1,5 @@
 // 讓「帳」沒有網路也能打開：App 本身的檔案先存在手機裡，日曆資料不經過這裡
-const VERSION = "zhang-v4";
+const VERSION = "zhang-v5";
 const SHELL = ["./", "index.html", "config.js", "manifest.webmanifest",
   "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"];
 
@@ -15,7 +15,7 @@ self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;   // Google 的登入與日曆不快取
   // 先用網路拿最新版，失敗才用手機裡的
-  e.respondWith(fetch(e.request).then(res => {
+  e.respondWith(fetch(e.request, { cache: "no-cache" }).then(res => {   // 每次都向 GitHub 確認有沒有新版，不用瀏覽器快取
     const copy = res.clone();
     caches.open(VERSION).then(c => c.put(e.request, copy));
     return res;
