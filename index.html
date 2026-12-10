@@ -1097,7 +1097,15 @@
     const sub = reg ? await reg.pushManager.getSubscription().catch(()=>null) : null;
     const on = !!sub && Notification.permission === "granted";
     $("pushBtn").dataset.on = on ? "1" : "";
+    // 手機上已訂閱：順便再交給伺服器一次（伺服器那邊重複收到也沒關係），之前沒送成功的就補上
+    if(on && token && Date.now() < tokenExp) sendSub(sub).catch(()=>{});
     $("pushBtn").textContent = on ? "🔕 關閉用餐提醒" : "🔔 開啟用餐提醒";
+  }
+  async function sendSub(sub){
+    const r = await fetch(PUSH_URL + "/subscribe", {method: "POST",
+      headers: {"Content-Type": "application/json", Authorization: "Bearer " + token},
+      body: JSON.stringify({sub: sub.toJSON()})});
+    if(!r.ok) throw new Error("伺服器回應 " + r.status);
   }
   async function togglePush(){
     if(pushBusy) return;
@@ -1129,17 +1137,15 @@
       const reg = await navigator.serviceWorker.ready;
       const sub = (await reg.pushManager.getSubscription()) ||
         await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u(VAPID)});
-      const r = await fetch(PUSH_URL + "/subscribe", {method: "POST",
-        headers: {"Content-Type": "application/json", Authorization: "Bearer " + token},
-        body: JSON.stringify({sub: sub.toJSON()})});
-      if(!r.ok){ await sub.unsubscribe().catch(()=>{}); throw new Error("HTTP " + r.status); }
+      try { await sendSub(sub); }
+      catch(err){ await sub.unsubscribe().catch(()=>{}); throw err; }
       showHint("expHint", "已開啟：每天中午 12:30、晚上 7:00 會提醒你記帳。");
     } catch(e) {
       showHint("expHint", "開啟提醒失敗：" + esc(String(e.message || e).slice(0, 80)), true);
     } finally { pushBusy = false; pushState(); }
   }
   $("pushBtn").addEventListener("click", togglePush);
-  $("ver").textContent = "版本 v5";            // 改版時和 sw.js 的 VERSION 一起改
+  $("ver").textContent = "版本 v6";            // 改版時和 sw.js 的 VERSION 一起改
   pushState();
   document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && !pushBusy) pushState(); });
 
