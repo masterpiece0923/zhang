@@ -1,5 +1,5 @@
 // 讓「帳」沒有網路也能打開：App 本身的檔案先存在手機裡，日曆資料不經過這裡
-const VERSION = "zhang-v3";
+const VERSION = "zhang-v4";
 const SHELL = ["./", "index.html", "config.js", "manifest.webmanifest",
   "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"];
 

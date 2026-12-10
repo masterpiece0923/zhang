@@ -1085,8 +1085,11 @@
   async function currentSub(){ const reg = await navigator.serviceWorker.ready; return reg.pushManager.getSubscription(); }
   async function pushState(){
     if(!pushOK) return;
-    const sub = await currentSub().catch(()=>null), on = !!sub && Notification.permission === "granted";
-    $("pushBtn").hidden = false; $("pushBtn").dataset.on = on ? "1" : "";
+    $("pushBtn").hidden = false;              // 先顯示按鈕；新版第一次打開時 service worker 可能要等一下才好
+    const reg = await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(null), 4000))]);
+    const sub = reg ? await reg.pushManager.getSubscription().catch(()=>null) : null;
+    const on = !!sub && Notification.permission === "granted";
+    $("pushBtn").dataset.on = on ? "1" : "";
     $("pushBtn").textContent = on ? "🔕 關閉用餐提醒" : "🔔 開啟用餐提醒";
   }
   async function togglePush(){
@@ -1128,6 +1131,7 @@
   }
   $("pushBtn").addEventListener("click", togglePush);
   pushState();
+  document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && !pushBusy) pushState(); });
 
   if(navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", e=>{
     if(e.data && e.data.type === "add") openAdd(String(e.data.item || "").slice(0,10));
