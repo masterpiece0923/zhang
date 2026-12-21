@@ -1308,6 +1308,8 @@
   let foodSet = {places: [], budget: 250, auto: true};
   let chatLog = [];                 // [{who:"me"|"ai", text, err}]
   let foodPending = [];             // AI 整理好、還沒按「記下」的紀錄
+  let tipMsg = null;                // 建議旁「＋」送出後的結果
+  const TIP_SENT = "zhang-tipsent-v1";
   let foodTodos = [];               // AI 整理好的待辦：有 when 的寫成日曆提醒，沒有的送到一窗清單
   let recMsg = null;                // 待確認卡片下方的提示
   let here = null, herePlace = null, locState = "none";
@@ -1471,11 +1473,12 @@
         <span class="w">${esc(s.why)}</span></button>`).join("")
       : `<p class="faint">還沒有紀錄，先在下面跟我說你吃了什麼。</p>`;
 
-    // 建議旁的「＋」：一按就打開一窗的新增視窗
-    const tp = Food.tips(c);
-    $("tipBox").hidden = !tp.length;
-    $("tipBox").innerHTML = tp.length ? `<h3>加到一窗清單</h3><div class="chips">${tp.map(t =>
-      `<button type="button" data-tip="${esc(t.text)}">＋ ${esc(t.text)}<small>${esc(t.why)}</small></button>`).join("")}</div>` : "";
+    // 建議旁的「＋」：一按就送到一窗清單（今天送過的不再出現）
+    const sent = tipSentToday(), tp = Food.tips(c).filter(t => !sent.includes(t.text));
+    $("tipBox").hidden = !tp.length && !tipMsg;
+    $("tipBox").innerHTML = (tp.length ? `<h3>加到一窗清單</h3><div class="chips">${tp.map(t =>
+      `<button type="button" data-tip="${esc(t.text)}">＋ ${esc(t.text)}<small>${esc(t.why)}</small></button>`).join("")}</div>` : "")
+      + (tipMsg ? `<p class="hint${tipMsg.err ? " err" : ""}">${esc(tipMsg.text)}</p>` : "");
     $("autoChk").checked = foodSet.auto;
 
     // 不熟的地方：列附近的店，問要不要存成常去地點
@@ -1519,10 +1522,9 @@
       + timed.map(t => `<div class="r"><span>⏰ ${esc(t.text)}</span><b>${whenWord(t.when)}</b></div>
         <div class="m">日曆提醒・一窗會先顯示，到時間手機跳通知</div>`).join("")
       + list.map(t => `<div class="r"><span>☑ ${esc(t.text)}</span><b>一窗清單</b></div>`).join("")
+      + (list.length ? `<div class="m">一窗同步日曆後會自動加進清單</div>` : "")
       + (anyPrice ? `<label><input type="checkbox" id="recLedger" checked> 有價錢的也記進帳（餐飲）</label>` : "")
-      + `<div class="acts">`
-      + (foodPending.length || timed.length ? `<button type="button" class="ok" data-rec="ok"${dis}>✔ 記到日曆</button>` : "")
-      + (list.length ? `<button type="button" class="ok" data-rec="list"${dis}>☑ 加到一窗清單</button>` : "")
+      + `<div class="acts"><button type="button" class="ok" data-rec="ok"${dis}>${foodPending.length || timed.length ? "✔ 記到日曆" : "☑ 加到一窗清單"}</button>`
       + `<button type="button" class="no" data-rec="no"${dis}>✖ 不用</button></div>`
       + (recMsg ? `<p class="hint${recMsg.err ? " err" : ""}">${esc(recMsg.text)}</p>` : "") + `</div>`;
   }
@@ -1617,19 +1619,44 @@
     return calFetch(CAL_API, {method: "POST", body: JSON.stringify(body)});
   }
 
-  // 一窗 1.10 起可以用 onewindow://add?text=… 打開「新增」視窗並先填好；沒裝或太舊就回到這裡顯示說明
-  function toOneWindow(texts){
-    if(!/Android/i.test(navigator.userAgent)){ chatLog.push({who: "ai", err: 1, text: "要在裝了一窗的 Android 手機上才能加到清單。"}); saveChat(); renderChat(); return false; }
-    const back = location.origin + location.pathname + "?onewin=old";
-    location.href = `intent://add?text=${encodeURIComponent(texts.join("\n"))}#Intent;scheme=onewindow;package=app.onewindow.widget;` +
-      `S.browser_fallback_url=${encodeURIComponent(back)};end`;
-    return true;
+  /* ---------- 一窗清單：沒有時間的待辦寫進當天的「📋 一窗清單」，一窗 1.11 同步日曆時自動收進清單 ---------- */
+  // v9 用 onewindow:// 連結直接打開一窗，在小米手機上會被系統默默擋掉，所以改走日曆
+  const LIST_WORD = "一窗清單", LIST_TITLE = "📋 一窗清單";
+  async function writeListDay(texts){
+    const date = todayISO(), d0 = new Date(date + "T00:00:00"), d1 = new Date(d0); d1.setDate(d1.getDate() + 1);
+    const qs = new URLSearchParams({timeMin: rfc(d0), timeMax: rfc(d1), q: LIST_WORD, singleEvents: "true", maxResults: "10"});
+    const found = ((await calFetch(CAL_API + "?" + qs)).items || []).filter(ev => ev.summary === LIST_TITLE && ev.start && ev.start.date === date);
+    const old = found.length ? toText(found[0].description || "").split(/\n+/).map(l => l.trim()).filter(Boolean) : [];
+    // 一行一件「01:23 買衛生紙」：一窗用「日期＋這一行」記收過沒，所以同一件事隔一陣子再送還是會加
+    const hm = nowHM(), add = texts.map(t => `${hm} ${String(t).replace(/\s+/g, " ").trim().slice(0, 60)}`).filter(l => !old.includes(l));
+    if(!add.length) return;
+    const description = old.concat(add).join("\n");
+    if(found.length) await calFetch(`${CAL_API}/${encodeURIComponent(found[0].id)}`, {method: "PATCH", body: JSON.stringify({description})});
+    else await calFetch(CAL_API, {method: "POST", body: JSON.stringify({summary: LIST_TITLE, description,
+      start: {date}, end: {date: Food.iso(d1)}, colorId: "8", transparency: "transparent", reminders: {useDefault: false, overrides: []}})});
   }
-  $("tipBox").addEventListener("click", e => { const b = e.target.closest("button[data-tip]"); if(b) toOneWindow([b.dataset.tip]); });
+  // 建議旁的「＋買水果」：送出後今天就不再出現
+  function tipSentToday(){ const v = loadLS(TIP_SENT); return v && v.date === todayISO() && Array.isArray(v.texts) ? v.texts : []; }
+  $("tipBox").addEventListener("click", e => {
+    const b = e.target.closest("button[data-tip]"); if(!b || b.disabled) return;
+    const text = b.dataset.tip; b.disabled = true;
+    const run = async () => {
+      try {
+        await writeListDay([text]);
+        saveLS(TIP_SENT, {date: todayISO(), texts: tipSentToday().concat(text)});
+        tipMsg = {text: `✔「${text}」送到一窗清單了，一窗同步日曆後就會出現。`};
+      } catch(e) {
+        if(/insufficient|scope|permission/i.test(e.message)) canWrite = false;
+        tipMsg = {err: 1, text: e.message === "auth" ? "Google 登入過期了，請再按一次。" : "送不出去：" + String(e.message).slice(0, 60)};
+      }
+      renderFood();
+    };
+    if(!connect(run, true) && !pending){ tipMsg = {err: 1, text: "現在連不上 Google，還沒送出。"}; renderFood(); }
+  });
 
   function saveFood(){
-    const timed = foodTodos.filter(t => t.when);
-    if((!foodPending.length && !timed.length) || foodSaving) return;
+    const timed = foodTodos.filter(t => t.when), list = foodTodos.filter(t => !t.when);
+    if((!foodPending.length && !foodTodos.length) || foodSaving) return;
     const recs = foodPending, ledger = $("recLedger") ? $("recLedger").checked : false;
     const run = async () => {
       foodSaving = true; recMsg = {text: "寫入日曆中…"}; renderChat();
@@ -1644,11 +1671,14 @@
           r._led = 1; led++;
         }
         for(const t of timed) if(!t._cal){ await writeReminder(t.text, t.when); t._cal = 1; }
+        const toList = list.filter(t => !t._cal);
+        if(toList.length){ await writeListDay(toList.map(t => t.text)); toList.forEach(t => { t._cal = 1; }); }
         meals = meals.concat(recs.map(({_food, _led, ...r}) => r)); saveLS(FOOD_CACHE, meals);
-        foodPending = []; foodTodos = foodTodos.filter(t => !t.when); recMsg = null;
-        const parts = [recs.length && `${recs.length} 筆飲食`, timed.length && `${timed.length} 個提醒`].filter(Boolean).join("、");
+        foodPending = []; foodTodos = []; recMsg = null;
+        const parts = [recs.length && `${recs.length} 筆飲食`, timed.length && `${timed.length} 個提醒`, list.length && `${list.length} 件清單`].filter(Boolean).join("、");
         chatLog.push({who: "ai", text: `✔ 記到日曆了（${parts}）${led ? `，也記了 ${led} 筆到帳` : ""}。` +
-          (timed.length ? "\n提醒會出現在一窗，到時間手機會跳通知。" : "") + (foodTodos.length ? "\n清單的部分按「加到一窗清單」。" : "")}); saveChat();
+          (timed.length ? "\n提醒會出現在一窗，到時間手機會跳通知。" : "") +
+          (list.length ? "\n清單會在一窗同步日曆後自動加進去（通常一分鐘內，打開一窗會更快）。" : "")}); saveChat();
         renderFood(); fetchCal(); syncAuto(true);
       } catch(e) {
         if(/insufficient|scope|permission/i.test(e.message)) canWrite = false;
@@ -1661,13 +1691,6 @@
   $("chatBox").addEventListener("click", e => {
     const b = e.target.closest("button[data-rec]"); if(!b || foodSaving) return;
     if(b.dataset.rec === "ok") saveFood();
-    else if(b.dataset.rec === "list"){
-      const list = foodTodos.filter(t => !t.when);
-      if(toOneWindow(list.map(t => t.text))){
-        foodTodos = foodTodos.filter(t => t.when);
-        chatLog.push({who: "ai", text: "已打開一窗：按「加入」就會存進清單。"}); saveChat(); renderChat();
-      }
-    }
     else { foodPending = []; foodTodos = []; recMsg = null; chatLog.push({who: "ai", text: "好，這些不記。"}); saveChat(); renderChat(); }
   });
   $("chatClear").addEventListener("click", () => { chatLog = []; foodPending = []; foodTodos = []; recMsg = null; saveChat(); renderChat(); showHint("setHint", "對話清掉了（日曆上的紀錄不受影響）。"); });
@@ -1714,12 +1737,6 @@
     syncAuto(true);
   });
 
-  // 一窗沒裝或還沒更新到 1.10：intent 打不開，Chrome 會帶 ?onewin=old 回到這裡
-  if(new URLSearchParams(location.search).get("onewin") === "old"){
-    history.replaceState(null, "", location.pathname);
-    chatLog.push({who: "ai", err: 1, text: "打不開一窗的新增視窗：請先打開「一窗」按最上面的更新，更新到 1.10 版再試一次。"}); saveChat();
-    setTimeout(() => goPage(2), 400);
-  }
   setInterval(() => { if(cur === 2 && !document.hidden) renderFood(); }, 60*1000);   // 時段、餐費跟著時間更新
   document.addEventListener("visibilitychange", () => { if(!document.hidden && cur === 2) locate(false); });
 
@@ -1796,7 +1813,7 @@
     } finally { pushBusy = false; pushState(); }
   }
   $("pushBtn").addEventListener("click", togglePush);
-  $("ver").textContent = "版本 v10";            // 改版時和 sw.js 的 VERSION 一起改
+  $("ver").textContent = "版本 v11";            // 改版時和 sw.js 的 VERSION 一起改
   pushState();
   document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && !pushBusy) pushState(); });
 
