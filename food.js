@@ -71,6 +71,23 @@
     return 0;
   }
 
+  /* ---------- 最近 3 天吃了哪些類型 ---------- */
+  function recentTags(meals, now) {
+    const recent = { _n: 0 };
+    (meals || []).filter(r => { const d = daysAgo(r.date, now); return d >= 0 && d <= 2; })
+      .forEach(r => { recent._n++; r.tags.forEach(t => { recent[t] = (recent[t] || 0) + 1; }); });
+    return recent;
+  }
+
+  // 可以加到「一窗」清單的事：最近 3 天至少記了 3 餐才判斷，不然資料太少會一直叫你買
+  function tips(ctx) {
+    const r = recentTags(ctx.meals, ctx.now), out = [];
+    if (r._n >= 3 && !r["水果"]) out.push({ text: "買水果", why: "最近 3 天沒吃水果" });
+    if (r._n >= 3 && (r["蔬菜"] || 0) < 2) out.push({ text: "買燙青菜或沙拉", why: "最近蔬菜吃得少" });
+    if (ctx.budgetLeft != null && ctx.budgetLeft < 0) out.push({ text: "明天自己帶便當", why: `今天餐費超過 NT${-ctx.budgetLeft}` });
+    return out;
+  }
+
   /* ---------- 建議 ---------- */
   const key = s => String(s).replace(/\s+/g, "").toLowerCase();
   const GENERIC = {
@@ -88,9 +105,7 @@
     const now = ctx.now, slot = ctx.slot || slotOf(now), place = ctx.place || "";
     const meals = (ctx.meals || []).filter(r => { const d = daysAgo(r.date, now); return d >= 0 && d <= 60; });
 
-    // 最近 3 天吃了哪些類型
-    const recent = {};
-    meals.filter(r => daysAgo(r.date, now) <= 2).forEach(r => r.tags.forEach(t => { recent[t] = (recent[t] || 0) + 1; }));
+    const recent = recentTags(meals, now);
     const lackVeg = (recent["蔬菜"] || 0) < 2, lackFruit = !recent["水果"];
     const fried = (recent["炸物"] || 0) >= 2, sugary = (recent["含糖飲料"] || 0) >= 3;
 
@@ -157,7 +172,7 @@
     return out.sort((a, b) => b.score - a.score).slice(0, ctx.limit || 3);
   }
 
-  const Food = { MEALS, LINE, toLine, parseLine, slotOf, iso, daysAgo, meters, placeAt, repeatPenalty, suggest };
+  const Food = { MEALS, LINE, toLine, parseLine, slotOf, iso, daysAgo, meters, placeAt, repeatPenalty, recentTags, tips, suggest };
   if (typeof module === "object" && module.exports) module.exports = Food;
   else root.Food = Food;
 })(this);

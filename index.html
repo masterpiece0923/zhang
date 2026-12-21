@@ -229,6 +229,8 @@
   .pl:first-child{border-top:0}
   .pl small{color:var(--muted)}
   .lab{align-self:center;font-size:14px;white-space:nowrap}
+  .chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-top:12px;line-height:1.5}
+  .chk input{margin-top:3px}
 </style>
 </head>
 <body>
@@ -365,6 +367,7 @@
       <p class="budget" id="budgetTxt"></p>
       <h2>現在可以吃</h2>
       <div id="suggList"></div>
+      <div class="near" id="tipBox" hidden></div>
       <div class="near" id="nearBox" hidden></div>
       <div class="saveHere" id="saveHere" hidden>
         <p class="desc">常來這裡嗎？存成常去地點，下次會照你在這裡的習慣推薦。</p>
@@ -402,6 +405,7 @@
         <input id="budgetIn" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="每日餐費">
         <button type="button" id="budgetBtn">存</button>
       </div>
+      <label class="chk"><input type="checkbox" id="autoChk"> App 主動提醒：晚上 8 點還沒記晚餐、今天餐費快超支時，會在一窗出現並跳手機通知（打開「帳」時才會排）</label>
       <p class="hint" id="setHint"></p>
       <p class="desc">設成 0 就不看預算。地點的座標只存在這支手機；在不熟的地方會把目前位置送到 OpenStreetMap 查附近的店。</p>
       <button type="button" class="bell" id="chatClear">清除對話</button>
@@ -1096,6 +1100,7 @@
         $("calBanner").classList.toggle("soft", !!unparsed);
       }
       refresh(!firstLoad, firstLoad); firstLoad = false;
+      setTimeout(() => syncAuto(false), 0);                  // 吃什麼頁的主動提醒（有在節流）
       if(pend && canWrite && token && Date.now() < tokenExp) setTimeout(syncFunds, 0);   // 能寫就自動補存
     } catch(e) {
       setSync("err", navigator.onLine ? "連不上日曆" : "離線中");
@@ -1299,9 +1304,10 @@
   const FOOD_URL = String(window.PUSH_URL || "").trim().replace(/\/+$/, "");
   const WEEK = "日一二三四五六";
   let meals = [];                   // 日曆上的飲食紀錄
-  let foodSet = {places: [], budget: 250};
+  let foodSet = {places: [], budget: 250, auto: true};
   let chatLog = [];                 // [{who:"me"|"ai", text, err}]
   let foodPending = [];             // AI 整理好、還沒按「記下」的紀錄
+  let foodTodos = [];               // AI 整理好的待辦：有 when 的寫成日曆提醒，沒有的送到一窗清單
   let recMsg = null;                // 待確認卡片下方的提示
   let here = null, herePlace = null, locState = "none";
   let nearby = [], nearState = "";
@@ -1310,7 +1316,7 @@
   const loadLS = k => { try { return JSON.parse(localStorage.getItem(k)); } catch(e){ return null; } };
   const saveLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} };
   { const v = loadLS(FOOD_SET);
-    if(v && typeof v === "object") foodSet = {places: Array.isArray(v.places) ? v.places : [], budget: Number(v.budget) >= 0 ? Number(v.budget) : 250}; }
+    if(v && typeof v === "object") foodSet = {places: Array.isArray(v.places) ? v.places : [], budget: Number(v.budget) >= 0 ? Number(v.budget) : 250, auto: v.auto !== false}; }
   { const v = loadLS(FOOD_CACHE); if(Array.isArray(v)) meals = v; }
   { const v = loadLS(CHAT); if(Array.isArray(v)) chatLog = v.slice(-40); }
   const saveChat = () => saveLS(CHAT, chatLog.slice(-40));
@@ -1464,6 +1470,13 @@
         <span class="w">${esc(s.why)}</span></button>`).join("")
       : `<p class="faint">還沒有紀錄，先在下面跟我說你吃了什麼。</p>`;
 
+    // 建議旁的「＋」：一按就打開一窗的新增視窗
+    const tp = Food.tips(c);
+    $("tipBox").hidden = !tp.length;
+    $("tipBox").innerHTML = tp.length ? `<h3>加到一窗清單</h3><div class="chips">${tp.map(t =>
+      `<button type="button" data-tip="${esc(t.text)}">＋ ${esc(t.text)}<small>${esc(t.why)}</small></button>`).join("")}</div>` : "";
+    $("autoChk").checked = foodSet.auto;
+
     // 不熟的地方：列附近的店，問要不要存成常去地點
     const show = !!here && !herePlace;
     $("nearBox").hidden = !show; $("saveHere").hidden = !show;
@@ -1491,19 +1504,30 @@
   $("nearBox").addEventListener("click", e => { const b = e.target.closest("button[data-shop]"); if(b) startChat(`在${b.dataset.shop}吃了`); });
   function startChat(text){ const i = $("chatIn"); i.value = text; i.focus(); i.setSelectionRange(text.length, text.length); }
 
+  // 「2026-12-22 12:00」→「明天 12:00」
+  function whenWord(w){
+    const d = -Food.daysAgo(w.slice(0, 10), new Date());
+    return (d === 0 ? "今天" : d === 1 ? "明天" : d === 2 ? "後天" : w.slice(5, 10).replace("-", "/")) + " " + w.slice(11, 16);
+  }
   function recHTML(){
-    if(!foodPending.length) return "";
-    const anyPrice = foodPending.some(r => r.price > 0);
+    const timed = foodTodos.filter(t => t.when), list = foodTodos.filter(t => !t.when);
+    if(!foodPending.length && !foodTodos.length) return "";
+    const anyPrice = foodPending.some(r => r.price > 0), dis = foodSaving ? " disabled" : "";
     return `<div class="rec">` + foodPending.map(r => `<div class="r"><span>${esc(r.meal)}・${esc(r.item)}</span><b>${r.price ? fmt(r.price) : "沒填價錢"}</b></div>
         <div class="m">${dayWord(r.date)} ${r.time}${r.place ? "・@" + esc(r.place) : ""}${r.tags.length ? "・" + r.tags.map(t => "#" + esc(t)).join(" ") : ""}</div>`).join("")
+      + timed.map(t => `<div class="r"><span>⏰ ${esc(t.text)}</span><b>${whenWord(t.when)}</b></div>
+        <div class="m">日曆提醒・一窗會先顯示，到時間手機跳通知</div>`).join("")
+      + list.map(t => `<div class="r"><span>☑ ${esc(t.text)}</span><b>一窗清單</b></div>`).join("")
       + (anyPrice ? `<label><input type="checkbox" id="recLedger" checked> 有價錢的也記進帳（餐飲）</label>` : "")
-      + `<div class="acts"><button type="button" class="ok" data-rec="ok"${foodSaving ? " disabled" : ""}>✔ 記到日曆</button>`
-      + `<button type="button" class="no" data-rec="no"${foodSaving ? " disabled" : ""}>✖ 不用</button></div>`
+      + `<div class="acts">`
+      + (foodPending.length || timed.length ? `<button type="button" class="ok" data-rec="ok"${dis}>✔ 記到日曆</button>` : "")
+      + (list.length ? `<button type="button" class="ok" data-rec="list"${dis}>☑ 加到一窗清單</button>` : "")
+      + `<button type="button" class="no" data-rec="no"${dis}>✖ 不用</button></div>`
       + (recMsg ? `<p class="hint${recMsg.err ? " err" : ""}">${esc(recMsg.text)}</p>` : "") + `</div>`;
   }
   function renderChat(){
     const box = $("chatBox"), ledger = $("recLedger") ? $("recLedger").checked : true;
-    const intro = chatLog.length ? "" : `<div class="msg ai">跟我說你吃了什麼，例如「中午在學校吃雞腿便當 95」「昨天晚餐自己煮泡麵」。我整理好之後，你按「記到日曆」才會存。\n也可以問我「晚餐吃什麼？」</div>`;
+    const intro = chatLog.length ? "" : `<div class="msg ai">跟我說你吃了什麼，例如「中午在學校吃雞腿便當 95」「昨天晚餐自己煮泡麵」。我整理好之後，你按「記到日曆」才會存。\n也可以問我「晚餐吃什麼？」，或說「提醒我明天中午買便當」「幫我記得買衛生紙」，會送到一窗。</div>`;
     box.innerHTML = intro + chatLog.map(m => `<div class="msg ${m.who}${m.err ? " err" : ""}">${esc(m.text)}</div>`).join("")
       + (chatBusy ? `<div class="msg ai wait">想一下…</div>` : "") + recHTML();
     if($("recLedger")) $("recLedger").checked = ledger;
@@ -1539,13 +1563,14 @@
         const body = {text, now: `${todayISO()} ${nowHM(c.now)}`, weekday: "週" + WEEK[c.now.getDay()],
           place: c.place, places: foodSet.places.map(p => p.name),
           today: meals.filter(r => r.date === todayISO()).map(Food.toLine), budgetLeft: c.budgetLeft,
-          pending: foodPending, suggest: Food.suggest({...c, limit: 3}).map(s => ({item: s.item, price: s.price, why: s.why}))};
+          pending: foodPending, pendingTodos: foodTodos, suggest: Food.suggest({...c, limit: 3}).map(s => ({item: s.item, price: s.price, why: s.why}))};
         const r = await fetch(FOOD_URL + "/food", {method: "POST",
           headers: {"Content-Type": "application/json", Authorization: "Bearer " + token}, body: JSON.stringify(body)});
         if(r.status === 401){ forgetToken(); throw new Error("auth"); }
         const j = await r.json().catch(() => ({}));
         if(!r.ok) throw new Error(j.error === "ai" ? "ai" : "HTTP " + r.status);
         if(j.intent === "log" && Array.isArray(j.records) && j.records.length) foodPending = j.records.map(fillPlace);
+        if(Array.isArray(j.todos) && j.todos.length) foodTodos = j.todos;
         chatLog.push({who: "ai", text: String(j.reply || "好").slice(0, 200)});
       } catch(e) {
         $("chatIn").value = $("chatIn").value || text;          // 失敗就把句子放回去，方便再送
@@ -1574,8 +1599,36 @@
         start: {date}, end: {date: Food.iso(d1)}, colorId: "6", transparency: "transparent", reminders: {useDefault: false, overrides: []}})});
     }
   }
+  /* ---------- 提醒：日曆事件「⏰ 提醒：…」，一窗的「生活」區收「提醒」這個關鍵字 ---------- */
+  const REMIND = "⏰ 提醒：";
+  const parseWhen = w => new Date(w.replace(" ", "T") + ":00");          // 「2026-12-22 12:00」手機當地時間
+  function dtRFC(d){
+    const p = n => String(Math.abs(n)).padStart(2, "0"), off = -d.getTimezoneOffset();
+    return `${Food.iso(d)}T${p(d.getHours())}:${p(d.getMinutes())}:00${off >= 0 ? "+" : "-"}${p(Math.floor(Math.abs(off)/60))}:${p(Math.abs(off)%60)}`;
+  }
+  // auto：App 主動排的提醒，用 zhangAuto 這個隱藏標記找回來（之後要改或刪）
+  function writeReminder(text, when, auto){
+    const d0 = parseWhen(when), d1 = new Date(d0.getTime() + 15*60*1000);
+    const body = {summary: REMIND + text, start: {dateTime: dtRFC(d0)}, end: {dateTime: dtRFC(d1)},
+      description: auto ? "「帳」自動排的提醒：記了晚餐就會自己消失。不想要可以到「帳」→ 吃什麼 → ⚙️ 關掉。" : "從「帳」的對話加的提醒",
+      reminders: {useDefault: false, overrides: [{method: "popup", minutes: 0}]}};
+    if(auto) body.extendedProperties = {private: {zhangAuto: auto}};
+    return calFetch(CAL_API, {method: "POST", body: JSON.stringify(body)});
+  }
+
+  // 一窗 1.10 起可以用 onewindow://add?text=… 打開「新增」視窗並先填好；沒裝或太舊就回到這裡顯示說明
+  function toOneWindow(texts){
+    if(!/Android/i.test(navigator.userAgent)){ chatLog.push({who: "ai", err: 1, text: "要在裝了一窗的 Android 手機上才能加到清單。"}); saveChat(); renderChat(); return false; }
+    const back = location.origin + location.pathname + "?onewin=old";
+    location.href = `intent://add?text=${encodeURIComponent(texts.join("\n"))}#Intent;scheme=onewindow;package=app.onewindow.widget;` +
+      `S.browser_fallback_url=${encodeURIComponent(back)};end`;
+    return true;
+  }
+  $("tipBox").addEventListener("click", e => { const b = e.target.closest("button[data-tip]"); if(b) toOneWindow([b.dataset.tip]); });
+
   function saveFood(){
-    if(!foodPending.length || foodSaving) return;
+    const timed = foodTodos.filter(t => t.when);
+    if((!foodPending.length && !timed.length) || foodSaving) return;
     const recs = foodPending, ledger = $("recLedger") ? $("recLedger").checked : false;
     const run = async () => {
       foodSaving = true; recMsg = {text: "寫入日曆中…"}; renderChat();
@@ -1589,10 +1642,13 @@
           await writeExpense("餐飲", `${r.meal} ${r.item}`.replace(/[\[\]【】（）()\n]/g, " "), r.price, r.date, FOOD_SRC);
           r._led = 1; led++;
         }
+        for(const t of timed) if(!t._cal){ await writeReminder(t.text, t.when); t._cal = 1; }
         meals = meals.concat(recs.map(({_food, _led, ...r}) => r)); saveLS(FOOD_CACHE, meals);
-        foodPending = []; recMsg = null;
-        chatLog.push({who: "ai", text: `✔ 記到日曆了${led ? `，也記了 ${led} 筆到帳` : ""}。`}); saveChat();
-        renderFood(); fetchCal();
+        foodPending = []; foodTodos = foodTodos.filter(t => !t.when); recMsg = null;
+        const parts = [recs.length && `${recs.length} 筆飲食`, timed.length && `${timed.length} 個提醒`].filter(Boolean).join("、");
+        chatLog.push({who: "ai", text: `✔ 記到日曆了（${parts}）${led ? `，也記了 ${led} 筆到帳` : ""}。` +
+          (timed.length ? "\n提醒會出現在一窗，到時間手機會跳通知。" : "") + (foodTodos.length ? "\n清單的部分按「加到一窗清單」。" : "")}); saveChat();
+        renderFood(); fetchCal(); syncAuto(true);
       } catch(e) {
         if(/insufficient|scope|permission/i.test(e.message)) canWrite = false;
         recMsg = {err: 1, text: e.message === "auth" ? "Google 登入過期了，請再按一次「記到日曆」。"
@@ -1604,9 +1660,65 @@
   $("chatBox").addEventListener("click", e => {
     const b = e.target.closest("button[data-rec]"); if(!b || foodSaving) return;
     if(b.dataset.rec === "ok") saveFood();
-    else { foodPending = []; recMsg = null; chatLog.push({who: "ai", text: "好，這筆不記。"}); saveChat(); renderChat(); }
+    else if(b.dataset.rec === "list"){
+      const list = foodTodos.filter(t => !t.when);
+      if(toOneWindow(list.map(t => t.text))){
+        foodTodos = foodTodos.filter(t => t.when);
+        chatLog.push({who: "ai", text: "已打開一窗：按「加入」就會存進清單。"}); saveChat(); renderChat();
+      }
+    }
+    else { foodPending = []; foodTodos = []; recMsg = null; chatLog.push({who: "ai", text: "好，這些不記。"}); saveChat(); renderChat(); }
   });
-  $("chatClear").addEventListener("click", () => { chatLog = []; foodPending = []; recMsg = null; saveChat(); renderChat(); showHint("setHint", "對話清掉了（日曆上的紀錄不受影響）。"); });
+  $("chatClear").addEventListener("click", () => { chatLog = []; foodPending = []; foodTodos = []; recMsg = null; saveChat(); renderChat(); showHint("setHint", "對話清掉了（日曆上的紀錄不受影響）。"); });
+
+  /* ---------- App 主動提醒：打開「帳」時排好今天的，記了晚餐就刪掉 ---------- */
+  // dinner：20:00 還沒記晚餐；budget：今天餐費剩不到 3 成，17:30 提醒晚餐挑便宜的
+  let autoAt = 0, autoBusy = false;
+  async function syncAuto(force){
+    if(autoBusy || !canWrite || !token || Date.now() >= tokenExp) return;
+    if(!foodSet.auto && !force) return;                       // 關掉時只在切換那一下清掉今天排好的
+    if(!force && Date.now() - autoAt < 10*60*1000) return;     // 不用每次讀日曆都去排
+    autoBusy = true; autoAt = Date.now();
+    try {
+      const t = todayISO(), hm = mins(nowHM()), c = foodCtx(), want = {};
+      const dinnerDone = meals.some(r => r.date === t && r.meal === "晚餐")
+        || expenses.some(e => e.date === t && e.cat === "餐飲" && e.desc.startsWith("晚餐"));
+      const late = {dinner: hm >= 20*60, budget: hm >= 19*60 + 30};   // 過了這時間不再新排，但已經排的留著
+      if(foodSet.auto && !dinnerDone){
+        want.dinner = {when: `${t} 20:00`, text: "記晚餐（還沒跟帳說晚餐吃什麼）"};
+        // 17:30 提醒；已經過了就 10 分鐘後（排過的不會再改時間，只更新剩多少錢）
+        if(c.budgetLeft != null && foodSet.budget > 0 && c.budgetLeft < foodSet.budget * 0.3){
+          const left = Math.max(c.budgetLeft, 0), at = new Date(Date.now() + 10*60*1000);
+          const cheap = Food.suggest({...c, slot: "晚餐", limit: 6}).find(s => s.price > 0 && s.price <= left);
+          want.budget = {when: hm < 17*60 + 20 ? `${t} 17:30` : `${t} ${nowHM(at)}`,
+            text: `今天餐費只剩 ${fmt(left)}，晚餐挑便宜的${cheap ? `（例如${cheap.item}）` : ""}`};
+        }
+      }
+      for(const type of ["dinner", "budget"]){
+        const key = `${t}-${type}`, w = want[type];
+        const qs = new URLSearchParams({privateExtendedProperty: "zhangAuto=" + key, singleEvents: "true", maxResults: "5"});
+        const have = ((await calFetch(CAL_API + "?" + qs)).items || []).filter(ev => ev.status !== "cancelled");
+        const extra = w ? have.slice(1) : have;                 // 要的留一個，其他刪掉
+        if(w && !have.length){ if(!late[type]) await writeReminder(w.text, w.when, key); }
+        else if(w && have[0].summary !== REMIND + w.text)
+          await calFetch(`${CAL_API}/${encodeURIComponent(have[0].id)}`, {method: "PATCH", body: JSON.stringify({summary: REMIND + w.text})});
+        for(const ev of extra) await calFetch(`${CAL_API}/${encodeURIComponent(ev.id)}`, {method: "DELETE"});
+      }
+    } catch(e) { /* 主動提醒失敗不打擾你，下次打開再試 */ }
+    finally { autoBusy = false; }
+  }
+  $("autoChk").addEventListener("change", e => {
+    foodSet.auto = e.target.checked; saveLS(FOOD_SET, foodSet);
+    showHint("setHint", foodSet.auto ? "已開啟主動提醒。" : "已關掉主動提醒，今天排好的會清掉。");
+    syncAuto(true);
+  });
+
+  // 一窗沒裝或還沒更新到 1.10：intent 打不開，Chrome 會帶 ?onewin=old 回到這裡
+  if(new URLSearchParams(location.search).get("onewin") === "old"){
+    history.replaceState(null, "", location.pathname);
+    chatLog.push({who: "ai", err: 1, text: "打不開一窗的新增視窗：請先打開「一窗」按最上面的更新，更新到 1.10 版再試一次。"}); saveChat();
+    setTimeout(() => goPage(2), 400);
+  }
   setInterval(() => { if(cur === 2 && !document.hidden) renderFood(); }, 60*1000);   // 時段、餐費跟著時間更新
   document.addEventListener("visibilitychange", () => { if(!document.hidden && cur === 2) locate(false); });
 
@@ -1683,7 +1795,7 @@
     } finally { pushBusy = false; pushState(); }
   }
   $("pushBtn").addEventListener("click", togglePush);
-  $("ver").textContent = "版本 v8";            // 改版時和 sw.js 的 VERSION 一起改
+  $("ver").textContent = "版本 v9";            // 改版時和 sw.js 的 VERSION 一起改
   pushState();
   document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && !pushBusy) pushState(); });
 

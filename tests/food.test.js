@@ -53,5 +53,12 @@ check("最多 3 個建議", s.length <= 3, true);
 const s2 = Food.suggest({ now, place: "", meals: [], nearby: [{ name: "阿明麵店", dist: 120 }], budgetLeft: null });
 check("沒有紀錄時推附近的店", s2[0].item, "阿明麵店");
 
+// 加到一窗清單的提示
+const tp = Food.tips({ now, meals, budgetLeft: -30 }).map(x => x.text);
+check("最近沒吃水果就提示買水果", tp.includes("買水果"), true);
+check("最近蔬菜少就提示買青菜", tp.includes("買燙青菜或沙拉"), true);
+check("餐費超支就提示帶便當", tp.includes("明天自己帶便當"), true);
+check("紀錄太少不提示", Food.tips({ now, meals: meals.slice(0, 1), budgetLeft: 50 }).length, 0);
+
 console.log(`\n通過 ${pass} 個，失敗 ${fail} 個`);
 process.exitCode = fail ? 1 : 0;
