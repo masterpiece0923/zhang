@@ -9,6 +9,7 @@
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script src="config.js"></script>
+<script src="food.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <title>帳</title>
 <style>
@@ -173,6 +174,61 @@
   .install button{font:inherit;font-size:14px;font-weight:600;border:1px solid var(--line);background:var(--card);color:var(--ink);
     border-radius:99px;padding:10px 18px;min-height:44px;cursor:pointer}
   .install[hidden]{display:none}
+
+  /* 吃什麼 */
+  .where{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .where b{font-size:17px}
+  .mini{font:inherit;font-size:12px;color:var(--muted);background:none;border:1px solid var(--line);border-radius:99px;
+    padding:6px 11px;cursor:pointer;white-space:nowrap;min-height:30px}
+  .budget{font-size:13px;margin:0 0 12px;color:var(--muted)}
+  .budget b{color:var(--ink);font-variant-numeric:tabular-nums}
+  .budget.low b{color:var(--warn)}
+  .sg{display:grid;grid-template-columns:1fr auto;gap:2px 10px;width:100%;text-align:left;font:inherit;color:inherit;
+    background:none;border:0;border-top:1px solid var(--line);padding:11px 2px;cursor:pointer}
+  .sg:first-child{border-top:0}
+  .sg .n{font-size:15px;font-weight:600}
+  .sg .p{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .sg .w{grid-column:1/-1;font-size:12px;color:var(--accent)}
+  .near{margin-top:12px}
+  .near h3{font-size:13px;color:var(--muted);font-weight:600;margin:0 0 6px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chips button{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--bg);color:var(--ink);
+    border-radius:99px;padding:6px 11px;cursor:pointer}
+  .chips button small{color:var(--muted);margin-left:4px}
+  .saveHere{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}
+  .saveHere[hidden]{display:none}
+  .faint{font-size:13px;color:var(--muted);padding:4px 0;margin:0}
+  .chat{display:flex;flex-direction:column;gap:8px;max-height:48vh;min-height:110px;overflow-y:auto;padding:6px 2px;
+    margin-top:8px;overscroll-behavior:contain}
+  .msg{max-width:86%;padding:9px 12px;border-radius:14px;font-size:14px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+  .msg.me{align-self:flex-end;background:var(--accent);color:var(--accent-ink);border-bottom-right-radius:4px}
+  .msg.ai{align-self:flex-start;background:var(--bg);border:1px solid var(--line);border-bottom-left-radius:4px}
+  .msg.err{color:var(--warn)}
+  .msg.wait{color:var(--muted);animation:blink 1.2s ease-in-out infinite}
+  .rec{align-self:stretch;border:1.5px dashed var(--accent);border-radius:12px;padding:10px 12px;font-size:14px;
+    background:color-mix(in srgb,var(--accent) 6%,var(--card))}
+  .rec .r{display:flex;justify-content:space-between;gap:8px;margin-top:8px}
+  .rec .r:first-child{margin-top:0}
+  .rec .r b{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .rec .m{font-size:12px;color:var(--muted)}
+  .rec label{display:flex;gap:6px;align-items:center;font-size:13px;margin-top:10px}
+  .rec .acts{display:flex;gap:8px;margin-top:10px}
+  .rec .acts button{flex:1;font:inherit;font-size:14px;font-weight:600;border-radius:10px;padding:10px 0;cursor:pointer;border:1px solid var(--accent)}
+  .rec .ok{background:var(--accent);color:var(--accent-ink)}
+  .rec .no{background:none;color:var(--muted);border-color:var(--line) !important}
+  .rec button:disabled{opacity:.5;cursor:default}
+  .meal{display:grid;grid-template-columns:44px 1fr auto;gap:8px;padding:9px 0;border-top:1px solid var(--line);font-size:14px;align-items:baseline}
+  .meal:first-child{border-top:0}
+  .meal .t{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .meal .x{font-size:12px;color:var(--muted)}
+  .meal .p{font-variant-numeric:tabular-nums}
+  details.set summary{cursor:pointer;font-size:15px;font-weight:600;list-style:none}
+  details.set summary::-webkit-details-marker{display:none}
+  details.set[open] summary{margin-bottom:6px}
+  .pl{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+  .pl:first-child{border-top:0}
+  .pl small{color:var(--muted)}
+  .lab{align-self:center;font-size:14px;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -188,6 +244,7 @@
     <span class="dots" id="dots" role="tablist">
       <button type="button" class="on" data-page="0" aria-label="總覽" aria-selected="true"></button>
       <button type="button" data-page="1" aria-label="收支明細" aria-selected="false"></button>
+      <button type="button" data-page="2" aria-label="吃什麼" aria-selected="false"></button>
     </span>
   </div>
 
@@ -298,6 +355,58 @@
       <button type="button" data-f="out" aria-pressed="false">支出</button>
     </div></div>
     <div id="txList"></div>
+  </div>
+
+  <!-- ================= 吃什麼 ================= -->
+  <div class="page" id="page2" role="tabpanel">
+    <section class="card" id="nowCard">
+      <div class="where"><b id="whereTxt">還沒定位</b><button type="button" class="mini" id="locBtn">重新定位</button></div>
+      <p class="desc" id="whenTxt"></p>
+      <p class="budget" id="budgetTxt"></p>
+      <h2>現在可以吃</h2>
+      <div id="suggList"></div>
+      <div class="near" id="nearBox" hidden></div>
+      <div class="saveHere" id="saveHere" hidden>
+        <p class="desc">常來這裡嗎？存成常去地點，下次會照你在這裡的習慣推薦。</p>
+        <div class="chips" id="plQuick">
+          <button type="button" data-n="家">家</button><button type="button" data-n="學校">學校</button><button type="button" data-n="打工">打工</button>
+        </div>
+        <div class="add">
+          <input id="plName" type="text" maxlength="8" enterkeyhint="done" autocomplete="off" placeholder="地點名稱，例如：學校" aria-label="地點名稱">
+          <button type="button" id="plAdd">存這裡</button>
+        </div>
+        <p class="hint" id="plHint"></p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>💬 跟我說你吃了什麼</h2>
+      <div class="chat" id="chatBox" aria-live="polite"></div>
+      <div class="add">
+        <input id="chatIn" type="text" maxlength="200" enterkeyhint="send" autocomplete="off"
+          placeholder="例如：中午在學校吃雞腿便當 95" aria-label="跟飲食小幫手說">
+        <button type="button" id="chatBtn">送出</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>🍽️ 今天吃了</h2>
+      <div id="todayList"></div>
+    </section>
+
+    <details class="card set" id="foodSetBox">
+      <summary>⚙️ 常去地點與每日餐費</summary>
+      <div id="plList"></div>
+      <div class="add">
+        <span class="lab">每日餐費</span>
+        <input id="budgetIn" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="每日餐費">
+        <button type="button" id="budgetBtn">存</button>
+      </div>
+      <p class="hint" id="setHint"></p>
+      <p class="desc">設成 0 就不看預算。地點的座標只存在這支手機；在不熟的地方會把目前位置送到 OpenStreetMap 查附近的店。</p>
+      <button type="button" class="bell" id="chatClear">清除對話</button>
+    </details>
+    <p class="note">飲食紀錄存在 Google 日曆每天一個「🍽️ 飲食紀錄」事件。<br>你打的句子交給 Cloudflare Workers AI 整理（免費額度），不會存在伺服器。</p>
   </div>
 
   <div class="toast" id="toast" role="status"><span id="toastMsg"></span><button type="button" id="undoBtn">復原</button></div>
@@ -705,7 +814,7 @@
 
   /* ================= 分頁切換：在畫面上左右滑動 ================= */
   const mainEl = document.querySelector("main");
-  const pages = [$("page0"), $("page1")], names = ["總覽", "收支明細"];
+  const pages = [$("page0"), $("page1"), $("page2")], names = ["總覽", "收支明細", "吃什麼"];
   let cur = 0, busy = false;
 
   function updatePager(){
@@ -714,6 +823,7 @@
   }
   const SUM_MS = 480;   // 總計卡從右邊滑進來的時間
   function onEnter(n){
+    if(n===2){ foodEnter(); return; }
     if(n!==1) return;
     const card = $("sumCard").firstElementChild;
     armFly([$("sumCard")], false);                       // 總計卡不參與飛上來，改從右邊進
@@ -915,7 +1025,7 @@
   }
 
   function onAuthError(type){
-    if(pending){ pending = null; showHint("expHint", "沒有登入成功，這筆還沒記下，請再按一次「記下」。", true); }
+    if(pending){ pending = null; showHint("expHint", "沒有登入成功，這筆還沒記下，請再按一次「記下」。", true); foodAuthFail(); }
     $("calBanner").classList.remove("soft");
     if(type === "popup_failed_to_open"){ setSync("err","登入視窗被擋"); banner("瀏覽器擋住了 Google 登入視窗，請允許這個網站開啟彈出視窗後再試一次。", "連接 Google 日曆"); }
     else if(type === "popup_closed"){ setSync("err","尚未登入"); banner("登入視窗被關掉了，要讀日曆請再連接一次。", "連接 Google 日曆"); }
@@ -948,7 +1058,7 @@
                   singleEvents: "true", orderBy: "startTime", maxResults: "250"};
     try {
       const got = {};
-      for(const q of ["記帳", FUNDS_WORD]){            // 消費（💰 記帳）和資金／領錢（💵 收支紀錄）
+      for(const q of ["記帳", FUNDS_WORD, FOOD_WORD]){  // 消費（💰 記帳）、資金／領錢（💵 收支紀錄）、飲食（🍽️ 飲食紀錄）
         let items = [], pageToken = "";
         for(let page = 0; page < 8; page++){
           const qs = new URLSearchParams(pageToken ? {...base, q, pageToken} : {...base, q});
@@ -973,6 +1083,7 @@
       const res = parseEvents(got["記帳"]);
       expenses = res.list; unparsed = res.bad; calLoaded = true;
       mergeFunds(parseFunds(got[FUNDS_WORD]));
+      setMeals(parseFoodEvents(got[FOOD_WORD]));
       const at = Date.now();
       try { localStorage.setItem(CAL_CACHE, JSON.stringify({list: expenses, bad: unparsed, at})); } catch(e) {}
       setSync("ok", `日曆 ${hhmm(at)} 更新`);
@@ -1026,11 +1137,12 @@
     return body;
   }
 
-  async function writeExpense(cat, item, amt){
-    const now = new Date(), day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()), day1 = new Date(day0);
+  // date：記在哪一天（預設今天）；src：括號裡的來源（「飲食紀錄」記的那筆，算今天餐費時不會重複算）
+  async function writeExpense(cat, item, amt, date = todayISO(), src = "手動記帳"){
+    const day0 = new Date(date + "T00:00:00"), day1 = new Date(day0);
     day1.setDate(day1.getDate() + 1);
-    const date = todayISO(), iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
-    const line = `[${cat}] ${item} ${nt(amt)}（手動記帳）`;
+    const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+    const line = `[${cat}] ${item} ${nt(amt)}（${src}）`;
     const qs = new URLSearchParams({timeMin: rfc(day0), timeMax: rfc(day1), q: "記帳", singleEvents: "true", maxResults: "50"});
     const found = ((await calFetch(CAL_API + "?" + qs)).items || [])
       .filter(ev => isLedger(ev) && ev.start && ev.start.date === date);
@@ -1179,6 +1291,325 @@
   }
   { const q = new URLSearchParams(location.search).get("add");
     if(q){ history.replaceState(null, "", location.pathname); setTimeout(()=>openAdd(q.slice(0,10)), 300); } }
+  /* ================= 吃什麼：飲食建議＋對話紀錄 ================= */
+  // 飲食紀錄存在日曆：每天一個「🍽️ 飲食紀錄」事件，每行一筆（格式和建議怎麼算見 food.js）
+  // 常去地點、每日餐費、對話只存在這支手機；句子交給推播伺服器的 /food（Workers AI）整理成紀錄
+  const FOOD_WORD = "飲食紀錄", FOOD_TITLE = "🍽️ 飲食紀錄", FOOD_SRC = "飲食紀錄";
+  const FOOD_CACHE = "zhang-food-cache-v1", FOOD_SET = "zhang-food-set-v1", CHAT = "zhang-chat-v1", NEAR = "zhang-near-v1";
+  const FOOD_URL = String(window.PUSH_URL || "").trim().replace(/\/+$/, "");
+  const WEEK = "日一二三四五六";
+  let meals = [];                   // 日曆上的飲食紀錄
+  let foodSet = {places: [], budget: 250};
+  let chatLog = [];                 // [{who:"me"|"ai", text, err}]
+  let foodPending = [];             // AI 整理好、還沒按「記下」的紀錄
+  let recMsg = null;                // 待確認卡片下方的提示
+  let here = null, herePlace = null, locState = "none";
+  let nearby = [], nearState = "";
+  let chatBusy = false, foodSaving = false, chatWaitingLogin = false;
+
+  const loadLS = k => { try { return JSON.parse(localStorage.getItem(k)); } catch(e){ return null; } };
+  const saveLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} };
+  { const v = loadLS(FOOD_SET);
+    if(v && typeof v === "object") foodSet = {places: Array.isArray(v.places) ? v.places : [], budget: Number(v.budget) >= 0 ? Number(v.budget) : 250}; }
+  { const v = loadLS(FOOD_CACHE); if(Array.isArray(v)) meals = v; }
+  { const v = loadLS(CHAT); if(Array.isArray(v)) chatLog = v.slice(-40); }
+  const saveChat = () => saveLS(CHAT, chatLog.slice(-40));
+
+  const isFoodEv = ev => ev.status !== "cancelled" && String(ev.summary || "").includes(FOOD_WORD);
+  function parseFoodEvents(evs){
+    const out = [];
+    (evs || []).filter(isFoodEv).forEach(ev => {
+      const date = String((ev.start && (ev.start.date || ev.start.dateTime)) || "").slice(0,10);
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+      toText(ev.description || "").split(/\n+/).forEach(l => { const r = Food.parseLine(l, date); if(r) out.push(r); });
+    });
+    return out;
+  }
+  function setMeals(list){ meals = list; saveLS(FOOD_CACHE, meals); if(cur === 2) renderFood(); }
+
+  const pad2 = n => String(n).padStart(2,"0");
+  const nowHM = (d = new Date()) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  const mins = hm => { const [h, m] = String(hm).split(":").map(Number); return h*60 + m; };
+  const dayWord = date => { const d = Food.daysAgo(date, new Date()); return d === 0 ? "今天" : d === 1 ? "昨天" : d === 2 ? "前天" : date.slice(5).replace("-", "/"); };
+
+  // 今天的餐費：飲食紀錄的價錢＋帳裡今天其他的餐飲（從飲食紀錄記進帳的不重複算）
+  function foodSpentToday(){
+    const t = todayISO();
+    return meals.filter(r => r.date === t).reduce((a, r) => a + (r.price || 0), 0)
+      + expenses.filter(e => e.date === t && e.cat === "餐飲" && e.pay !== FOOD_SRC).reduce((a, e) => a + e.amt, 0);
+  }
+  // 這一餐平常花多少：飲食紀錄＋帳裡「午餐 NT$90」這種
+  function avgPriceOf(slot){
+    const ps = meals.filter(r => r.meal === slot && r.price > 0).map(r => r.price)
+      .concat(expenses.filter(e => e.cat === "餐飲" && e.pay !== FOOD_SRC && e.desc.startsWith(slot)).map(e => e.amt));
+    return ps.length ? Math.round(ps.reduce((a, b) => a + b, 0) / ps.length) : null;
+  }
+  function foodCtx(){
+    const now = new Date(), slot = Food.slotOf(now), spent = foodSpentToday();
+    return {now, slot, spent, meals, place: herePlace ? herePlace.name : "", nearby: herePlace ? [] : nearby,
+      budgetLeft: foodSet.budget > 0 ? foodSet.budget - spent : null, avgPrice: avgPriceOf(slot)};
+  }
+
+  /* ---------- 定位、常去地點、附近的店 ---------- */
+  function locate(force, then){
+    if(!navigator.geolocation){ locState = "nogps"; renderFood(); return; }
+    if(!force && here && Date.now() - here.at < 5*60*1000){ if(then) then(); return; }
+    locState = "loading"; renderWhere();
+    navigator.geolocation.getCurrentPosition(p => {
+      here = {lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy || 0), at: Date.now()};
+      herePlace = Food.placeAt(here, foodSet.places); locState = "ok";
+      if(!herePlace) loadNearby(); else nearby = [];
+      renderFood(); if(then) then();
+    }, err => {
+      locState = err.code === 1 ? "denied" : "fail"; renderFood();
+    }, {enableHighAccuracy: true, timeout: 12000, maximumAge: 2*60*1000});
+  }
+
+  const CUISINE = {chinese:"中式", taiwanese:"台式", japanese:"日式", korean:"韓式", thai:"泰式", vietnamese:"越式", italian:"義式",
+    american:"美式", noodle:"麵", ramen:"拉麵", burger:"漢堡", pizza:"披薩", coffee_shop:"咖啡", bubble_tea:"手搖飲", tea:"茶飲",
+    breakfast:"早餐", sandwich:"三明治", chicken:"雞肉", fried_chicken:"炸雞", hot_pot:"火鍋", dumpling:"水餃", vegetarian:"素食",
+    sushi:"壽司", curry:"咖哩", rice:"飯", bento:"便當", juice:"果汁", dessert:"甜點", ice_cream:"冰品", donut:"甜甜圈"};
+  const KIND = {restaurant:"餐廳", fast_food:"速食", cafe:"咖啡", food_court:"美食街", convenience:"超商", bakery:"麵包", beverages:"飲料"};
+  const kindOf = t => CUISINE[String(t.cuisine || "").split(/[;,]/)[0].trim()] || KIND[t.amenity] || KIND[t.shop] || "";
+  function withDist(list){
+    const seen = new Set();
+    return list.map(s => ({...s, dist: Math.round(Food.meters(here, s))})).sort((a, b) => a.dist - b.dist)
+      .filter(s => !seen.has(s.name) && seen.add(s.name)).slice(0, 12);       // 連鎖店只留最近的
+  }
+  // 用 OpenStreetMap（Overpass）查 500 公尺內的餐廳、小吃、超商；同一帶 7 天內不重查
+  async function loadNearby(){
+    if(!here || nearState === "loading") return;
+    const k = `${here.lat.toFixed(3)},${here.lng.toFixed(3)}`, c = loadLS(NEAR);
+    if(c && c.k === k && Date.now() - c.at < 7*864e5 && Array.isArray(c.list)){ nearby = withDist(c.list); nearState = "ok"; renderFood(); return; }
+    nearState = "loading"; renderFood();
+    const at = `around:500,${here.lat.toFixed(5)},${here.lng.toFixed(5)}`;
+    const q = `[out:json][timeout:15];(nwr(${at})["amenity"~"^(restaurant|fast_food|cafe|food_court)$"]["name"];` +
+              `nwr(${at})["shop"~"^(convenience|bakery|beverages)$"]["name"];);out center 80;`;
+    // 公用伺服器有時要排隊半分鐘；45 秒沒回就算了（備用伺服器 2026-12 測過都壞掉，所以沒有用）
+    const ask = async url => {
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 45000);
+      try {
+        const r = await fetch(url, {method: "POST", signal: ctl.signal,
+          headers: {"Content-Type": "application/x-www-form-urlencoded"}, body: "data=" + encodeURIComponent(q)});
+        if(!r.ok) throw new Error("HTTP " + r.status);
+        return await r.json();
+      } finally { clearTimeout(timer); }
+    };
+    try {
+      const j = await ask("https://overpass-api.de/api/interpreter");
+      const list = (j.elements || []).map(e => {
+        const t = e.tags || {}, lat = e.lat != null ? e.lat : e.center && e.center.lat, lng = e.lon != null ? e.lon : e.center && e.center.lon;
+        const name = String(t["name:zh-Hant"] || t["name:zh-TW"] || t.name || "").replace(/[#@\[\]]/g, "").slice(0, 24);
+        return lat == null || !name ? null : {name, kind: kindOf(t), lat, lng};
+      }).filter(Boolean);
+      saveLS(NEAR, {k, at: Date.now(), list});
+      nearby = withDist(list); nearState = "ok";
+    } catch(e) { nearby = []; nearState = "err"; }
+    renderFood();
+  }
+
+  function addPlace(name){
+    if(!here){ locate(true, () => addPlace(name)); return; }
+    foodSet.places = foodSet.places.filter(p => p.name !== name)
+      .concat({name, lat: +here.lat.toFixed(5), lng: +here.lng.toFixed(5), r: Math.max(150, Math.min(400, here.acc + 100))});
+    saveLS(FOOD_SET, foodSet);
+    herePlace = Food.placeAt(here, foodSet.places); nearby = herePlace ? [] : nearby;
+    $("plName").value = ""; showHint("plHint", `已存成「${esc(name)}」，之後在這附近就會用你在${esc(name)}的習慣推薦。`);
+    renderFood();
+  }
+  $("plQuick").addEventListener("click", e => { const b = e.target.closest("button[data-n]"); if(b){ $("plName").value = b.dataset.n; $("plName").focus(); } });
+  $("plAdd").addEventListener("click", () => {
+    const name = $("plName").value.replace(/[\s#@\[\]【】（）()]/g, "").slice(0, 8);
+    if(!name){ showHint("plHint", "先取個名字，例如「學校」。", true); $("plName").focus(); return; }
+    addPlace(name);
+  });
+  $("plName").addEventListener("keydown", e => { if(e.key === "Enter"){ e.preventDefault(); $("plAdd").click(); } });
+  $("locBtn").addEventListener("click", () => { nearState = ""; locate(true); });
+  $("plList").addEventListener("click", e => {
+    const b = e.target.closest("button[data-del]"); if(!b) return;
+    foodSet.places = foodSet.places.filter(p => p.name !== b.dataset.del); saveLS(FOOD_SET, foodSet);
+    herePlace = here ? Food.placeAt(here, foodSet.places) : null;
+    if(here && !herePlace) loadNearby();
+    renderFood();
+  });
+  $("budgetBtn").addEventListener("click", () => {
+    const v = parseAmt($("budgetIn").value);
+    if(!$("budgetIn").value.trim() || !Number.isFinite(v) || v < 0 || v > 100000){ showHint("setHint", "請輸入 0 以上的金額", true); return; }
+    foodSet.budget = v; saveLS(FOOD_SET, foodSet);
+    showHint("setHint", v ? `每日餐費改成 ${fmt(v)}。` : "已關掉預算。"); renderFood();
+  });
+  $("budgetIn").addEventListener("keydown", e => { if(e.key === "Enter"){ e.preventDefault(); $("budgetBtn").click(); } });
+
+  /* ---------- 畫面 ---------- */
+  function renderWhere(){
+    const acc = here && here.acc ? `（±${here.acc} 公尺）` : "";
+    $("whereTxt").textContent = locState === "loading" ? "📍 定位中…"
+      : herePlace ? `📍 ${herePlace.name}`
+      : here ? `📍 不熟的地方${acc}`
+      : locState === "denied" ? "📍 沒有允許定位" : locState === "fail" ? "📍 定位失敗" : locState === "nogps" ? "📍 這支手機不能定位" : "📍 還沒定位";
+  }
+  function renderFood(){
+    if(!$("page2")) return;
+    const c = foodCtx();
+    renderWhere();
+    $("whenTxt").textContent = `${c.slot}時間・${nowHM(c.now)}・週${WEEK[c.now.getDay()]}`;
+    if(c.budgetLeft != null){
+      $("budgetTxt").innerHTML = `今天餐費還剩 <b>${fmt(c.budgetLeft)}</b>（已花 ${fmt(c.spent)}／每日 ${fmt(foodSet.budget)}）`;
+      $("budgetTxt").className = "budget" + (c.budgetLeft < 60 ? " low" : "");
+    } else { $("budgetTxt").textContent = ""; $("budgetTxt").className = "budget"; }
+
+    const sg = Food.suggest({...c, limit: 3});
+    $("suggList").innerHTML = sg.length ? sg.map(s => `<button type="button" class="sg" data-item="${esc(s.item)}">
+        <span class="n">${esc(s.item)}</span><span class="p">${s.price ? "約 " + fmt(s.price) : s.nearby ? esc((nearby.find(n => n.name === s.item) || {}).kind || "") : ""}</span>
+        <span class="w">${esc(s.why)}</span></button>`).join("")
+      : `<p class="faint">還沒有紀錄，先在下面跟我說你吃了什麼。</p>`;
+
+    // 不熟的地方：列附近的店，問要不要存成常去地點
+    const show = !!here && !herePlace;
+    $("nearBox").hidden = !show; $("saveHere").hidden = !show;
+    if(show){
+      $("nearBox").innerHTML = `<h3>附近的店（OpenStreetMap）</h3>` + (
+        nearState === "loading" ? `<p class="faint">查附近的店…（地圖伺服器忙的時候要等半分鐘）</p>`
+        : nearState === "err" ? `<p class="faint">查不到附近的店（網路或 OpenStreetMap 忙線），等一下按「重新定位」。</p>`
+        : nearby.length ? `<div class="chips">${nearby.slice(0, 8).map(s => `<button type="button" data-shop="${esc(s.name)}">${esc(s.name)}<small>${s.kind ? esc(s.kind) + "・" : ""}${s.dist}m</small></button>`).join("")}</div>`
+        : `<p class="faint">500 公尺內地圖上沒有登記的店。</p>`);
+    }
+
+    const today = meals.filter(r => r.date === todayISO()).sort((a, b) => mins(a.time) - mins(b.time));
+    $("todayList").innerHTML = today.length ? today.map(r => `<div class="meal"><span class="t">${r.time}</span>
+        <span>${esc(r.meal)}・${esc(r.item)}${r.place ? ` <span class="x">@${esc(r.place)}</span>` : ""}</span>
+        <span class="p">${r.price ? fmt(r.price) : ""}</span></div>`).join("")
+      : `<p class="faint">今天還沒記。</p>`;
+
+    $("plList").innerHTML = foodSet.places.length ? foodSet.places.map(p => `<div class="pl"><span>${esc(p.name)} <small>半徑 ${p.r} 公尺</small></span>
+        <button type="button" class="del" data-del="${esc(p.name)}" aria-label="刪除 ${esc(p.name)}">×</button></div>`).join("")
+      : `<p class="faint">還沒有常去地點。到了常去的地方，打開這頁按「存這裡」。</p>`;
+    if(document.activeElement !== $("budgetIn")) $("budgetIn").value = foodSet.budget.toLocaleString("zh-TW");
+  }
+  // 點建議或附近的店：幫你在輸入框起個頭
+  $("suggList").addEventListener("click", e => { const b = e.target.closest("button[data-item]"); if(b) startChat(`${Food.slotOf(new Date())}吃了${b.dataset.item} `); });
+  $("nearBox").addEventListener("click", e => { const b = e.target.closest("button[data-shop]"); if(b) startChat(`在${b.dataset.shop}吃了`); });
+  function startChat(text){ const i = $("chatIn"); i.value = text; i.focus(); i.setSelectionRange(text.length, text.length); }
+
+  function recHTML(){
+    if(!foodPending.length) return "";
+    const anyPrice = foodPending.some(r => r.price > 0);
+    return `<div class="rec">` + foodPending.map(r => `<div class="r"><span>${esc(r.meal)}・${esc(r.item)}</span><b>${r.price ? fmt(r.price) : "沒填價錢"}</b></div>
+        <div class="m">${dayWord(r.date)} ${r.time}${r.place ? "・@" + esc(r.place) : ""}${r.tags.length ? "・" + r.tags.map(t => "#" + esc(t)).join(" ") : ""}</div>`).join("")
+      + (anyPrice ? `<label><input type="checkbox" id="recLedger" checked> 有價錢的也記進帳（餐飲）</label>` : "")
+      + `<div class="acts"><button type="button" class="ok" data-rec="ok"${foodSaving ? " disabled" : ""}>✔ 記到日曆</button>`
+      + `<button type="button" class="no" data-rec="no"${foodSaving ? " disabled" : ""}>✖ 不用</button></div>`
+      + (recMsg ? `<p class="hint${recMsg.err ? " err" : ""}">${esc(recMsg.text)}</p>` : "") + `</div>`;
+  }
+  function renderChat(){
+    const box = $("chatBox"), ledger = $("recLedger") ? $("recLedger").checked : true;
+    const intro = chatLog.length ? "" : `<div class="msg ai">跟我說你吃了什麼，例如「中午在學校吃雞腿便當 95」「昨天晚餐自己煮泡麵」。我整理好之後，你按「記到日曆」才會存。\n也可以問我「晚餐吃什麼？」</div>`;
+    box.innerHTML = intro + chatLog.map(m => `<div class="msg ${m.who}${m.err ? " err" : ""}">${esc(m.text)}</div>`).join("")
+      + (chatBusy ? `<div class="msg ai wait">想一下…</div>` : "") + recHTML();
+    if($("recLedger")) $("recLedger").checked = ledger;
+    box.scrollTop = box.scrollHeight;
+    $("chatBtn").disabled = chatBusy;
+  }
+  function foodEnter(){ renderFood(); renderChat(); locate(false); }
+
+  /* ---------- 對話：句子 → Workers AI → 待確認卡片 ---------- */
+  // 今天的紀錄不會在未來（AI 會用餐別的常見時間，例如 17:10 說「晚餐吃了」會給 18:30）
+  // AI 沒說地點、又是剛剛吃的：用現在所在的常去地點
+  function fillPlace(r){
+    if(r.date === todayISO() && mins(r.time) > mins(nowHM())) r.time = nowHM();
+    if(!r.place && herePlace && r.date === todayISO() && Math.abs(mins(r.time) - mins(nowHM())) <= 90) r.place = herePlace.name;
+    return r;
+  }
+  function foodAuthFail(){
+    if(!chatWaitingLogin) return;
+    chatWaitingLogin = false; chatBusy = false;
+    chatLog.push({who: "ai", err: 1, text: "沒有登入 Google 成功，剛剛那句沒送出，請再送一次。"}); saveChat(); renderChat();
+  }
+  function sendChat(){
+    const text = $("chatIn").value.replace(/\s+/g, " ").trim().slice(0, 200);
+    if(!text || (chatBusy && !chatWaitingLogin)) return;      // 等登入時可以重送（登入視窗可能被默默關掉）
+    if(!FOOD_URL){ chatLog.push({who: "ai", err: 1, text: "還沒設定伺服器網址（config.js 的 PUSH_URL）。"}); renderChat(); return; }
+    if(!navigator.onLine){ chatLog.push({who: "ai", err: 1, text: "現在沒有網路，等有網路再送。"}); renderChat(); return; }
+    $("chatIn").value = "";
+    chatLog.push({who: "me", text}); chatBusy = true; recMsg = null; renderChat();
+    const run = async () => {
+      chatWaitingLogin = false;
+      try {
+        const c = foodCtx();
+        const body = {text, now: `${todayISO()} ${nowHM(c.now)}`, weekday: "週" + WEEK[c.now.getDay()],
+          place: c.place, places: foodSet.places.map(p => p.name),
+          today: meals.filter(r => r.date === todayISO()).map(Food.toLine), budgetLeft: c.budgetLeft,
+          pending: foodPending, suggest: Food.suggest({...c, limit: 3}).map(s => ({item: s.item, price: s.price, why: s.why}))};
+        const r = await fetch(FOOD_URL + "/food", {method: "POST",
+          headers: {"Content-Type": "application/json", Authorization: "Bearer " + token}, body: JSON.stringify(body)});
+        if(r.status === 401){ forgetToken(); throw new Error("auth"); }
+        const j = await r.json().catch(() => ({}));
+        if(!r.ok) throw new Error(j.error === "ai" ? "ai" : "HTTP " + r.status);
+        if(j.intent === "log" && Array.isArray(j.records) && j.records.length) foodPending = j.records.map(fillPlace);
+        chatLog.push({who: "ai", text: String(j.reply || "好").slice(0, 200)});
+      } catch(e) {
+        $("chatIn").value = $("chatIn").value || text;          // 失敗就把句子放回去，方便再送
+        chatLog.push({who: "ai", err: 1, text: e.message === "auth" ? "Google 登入過期了，請再送一次（會跳出登入）。"
+          : e.message === "ai" ? "AI 暫時沒回應，等一下再送一次。" : "連不上伺服器：" + String(e.message).slice(0, 60)});
+      } finally { chatBusy = false; saveChat(); renderChat(); }
+    };
+    if(!connect(run, true) && !pending){ chatBusy = false; $("chatIn").value = text; chatLog.push({who: "ai", err: 1, text: "現在連不上 Google，沒辦法確認是你。"}); renderChat(); }
+    else if(pending) chatWaitingLogin = true;
+  }
+  $("chatBtn").addEventListener("click", sendChat);
+  $("chatIn").addEventListener("keydown", e => { if(e.key === "Enter" && !e.isComposing){ e.preventDefault(); sendChat(); } });
+
+  /* ---------- 按「記到日曆」：寫進當天的 🍽️ 飲食紀錄，有價錢的也記進 💰 記帳 ---------- */
+  async function writeFoodDay(date, recs){
+    const d0 = new Date(date + "T00:00:00"), d1 = new Date(d0); d1.setDate(d1.getDate() + 1);
+    const qs = new URLSearchParams({timeMin: rfc(d0), timeMax: rfc(d1), q: FOOD_WORD, singleEvents: "true", maxResults: "20"});
+    const found = ((await calFetch(CAL_API + "?" + qs)).items || []).filter(ev => isFoodEv(ev) && ev.start && ev.start.date === date);
+    const old = found.length ? toText(found[0].description || "").split(/\n+/).map(l => l.trim()).filter(Boolean) : [];
+    const t = l => { const m = l.match(/^(\d{1,2}):(\d{2})/); return m ? +m[1]*60 + +m[2] : 9999; };
+    const description = old.concat(recs.map(Food.toLine)).sort((a, b) => t(a) - t(b)).join("\n");   // 依時間排
+    if(found.length){
+      await calFetch(`${CAL_API}/${encodeURIComponent(found[0].id)}`, {method: "PATCH", body: JSON.stringify({summary: FOOD_TITLE, description})});
+    } else {
+      await calFetch(CAL_API, {method: "POST", body: JSON.stringify({summary: FOOD_TITLE, description,
+        start: {date}, end: {date: Food.iso(d1)}, colorId: "6", transparency: "transparent", reminders: {useDefault: false, overrides: []}})});
+    }
+  }
+  function saveFood(){
+    if(!foodPending.length || foodSaving) return;
+    const recs = foodPending, ledger = $("recLedger") ? $("recLedger").checked : false;
+    const run = async () => {
+      foodSaving = true; recMsg = {text: "寫入日曆中…"}; renderChat();
+      try {
+        // 分段記下做到哪：失敗後再按一次，不會重複寫
+        const byDate = {};
+        recs.filter(r => !r._food).forEach(r => (byDate[r.date] = byDate[r.date] || []).push(r));
+        for(const d of Object.keys(byDate)){ await writeFoodDay(d, byDate[d]); byDate[d].forEach(r => { r._food = 1; }); }
+        let led = 0;
+        if(ledger) for(const r of recs) if(r.price > 0 && !r._led){
+          await writeExpense("餐飲", `${r.meal} ${r.item}`.replace(/[\[\]【】（）()\n]/g, " "), r.price, r.date, FOOD_SRC);
+          r._led = 1; led++;
+        }
+        meals = meals.concat(recs.map(({_food, _led, ...r}) => r)); saveLS(FOOD_CACHE, meals);
+        foodPending = []; recMsg = null;
+        chatLog.push({who: "ai", text: `✔ 記到日曆了${led ? `，也記了 ${led} 筆到帳` : ""}。`}); saveChat();
+        renderFood(); fetchCal();
+      } catch(e) {
+        if(/insufficient|scope|permission/i.test(e.message)) canWrite = false;
+        recMsg = {err: 1, text: e.message === "auth" ? "Google 登入過期了，請再按一次「記到日曆」。"
+          : /insufficient|scope|permission/i.test(e.message) ? "還沒有允許寫入日曆，請再按一次並同意。" : "寫入失敗：" + String(e.message).slice(0, 80)};
+      } finally { foodSaving = false; renderChat(); }
+    };
+    if(!connect(run, true) && !pending){ recMsg = {err: 1, text: "現在連不上 Google，還沒記下。"}; renderChat(); }
+  }
+  $("chatBox").addEventListener("click", e => {
+    const b = e.target.closest("button[data-rec]"); if(!b || foodSaving) return;
+    if(b.dataset.rec === "ok") saveFood();
+    else { foodPending = []; recMsg = null; chatLog.push({who: "ai", text: "好，這筆不記。"}); saveChat(); renderChat(); }
+  });
+  $("chatClear").addEventListener("click", () => { chatLog = []; foodPending = []; recMsg = null; saveChat(); renderChat(); showHint("setHint", "對話清掉了（日曆上的紀錄不受影響）。"); });
+  setInterval(() => { if(cur === 2 && !document.hidden) renderFood(); }, 60*1000);   // 時段、餐費跟著時間更新
+  document.addEventListener("visibilitychange", () => { if(!document.hidden && cur === 2) locate(false); });
+
   /* ================= 用餐提醒（推播） ================= */
   // 推播伺服器（Cloudflare Worker）每天定時送一個空的推播，service worker 收到後跳出「午餐／晚餐花多少？」
   const PUSH_URL = String(window.PUSH_URL || "").trim().replace(/\/+$/, "");
@@ -1252,7 +1683,7 @@
     } finally { pushBusy = false; pushState(); }
   }
   $("pushBtn").addEventListener("click", togglePush);
-  $("ver").textContent = "版本 v7";            // 改版時和 sw.js 的 VERSION 一起改
+  $("ver").textContent = "版本 v8";            // 改版時和 sw.js 的 VERSION 一起改
   pushState();
   document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && !pushBusy) pushState(); });
 
