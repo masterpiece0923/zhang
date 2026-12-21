@@ -825,14 +825,15 @@
     $("pname").textContent = names[cur];
     document.querySelectorAll("#dots button").forEach((b,i)=>{ b.classList.toggle("on", i===cur); b.setAttribute("aria-selected", i===cur); });
   }
-  const SUM_MS = 480;   // 總計卡從右邊滑進來的時間
-  function onEnter(n){
+  const SUM_MS = 480;   // 總計卡從旁邊滑進來的時間
+  // dir：內容移動的方向，-1 往左（去下一頁）、1 往右（回上一頁）
+  function onEnter(n, dir){
     if(n===2){ foodEnter(); return; }
     if(n!==1) return;
     const card = $("sumCard").firstElementChild;
-    armFly([$("sumCard")], false);                       // 總計卡不參與飛上來，改從右邊進
+    armFly([$("sumCard")], false);                       // 總計卡不參與飛上來，改從旁邊進：從總覽來由右進、從吃什麼回來由左進
     if(!reduceMotion.matches){
-      card.animate([{transform:`translateX(${mainEl.clientWidth*.9}px)`, opacity:0},{transform:"none", opacity:1}],
+      card.animate([{transform:`translateX(${-dir*mainEl.clientWidth*.9}px)`, opacity:0},{transform:"none", opacity:1}],
         {duration:SUM_MS, easing:"cubic-bezier(.2,.85,.25,1)"});
     }
     countSummary();
@@ -856,20 +857,20 @@
       out.classList.remove("on"); out.style.transform = ""; out.style.opacity = "";
       cur = n; updatePager();
       inn.classList.add("on"); window.scrollTo({top:0});
-      onEnter(n);
+      onEnter(n, dir);
       if(reduceMotion.matches || n===1){ busy = false; return; }
       inn.animate([{transform:`translateX(${-dir*w*.55}px)`, opacity:0},{transform:"none", opacity:1}],
         {duration:340, easing:"cubic-bezier(.2,.8,.2,1)"}).onfinish = () => { busy = false; };
     };
     if(reduceMotion.matches){ enter(); return; }
     if(cur===1){
-      // 離開收支明細：下面的紀錄往下淡出，總計卡往右邊滑走淡出，然後再進總覽
+      // 離開收支明細：下面的紀錄往下淡出，總計卡往要去的反方向滑走淡出（回總覽往右、去吃什麼往左），再進下一頁
       out.style.opacity = "";
       const anims = [$("filtersWrap"), $("txList")].map(el=>el.animate(
         [{opacity:1, transform:"none"},{opacity:0, transform:"translateY(28px)"}],
         {duration:220, easing:"ease-in", fill:"forwards"}));
       const sum = $("sumCard").firstElementChild.animate(
-        [{opacity:1, transform:"none"},{opacity:0, transform:`translateX(${w*.9}px)`}],
+        [{opacity:1, transform:"none"},{opacity:0, transform:`translateX(${dir*w*.9}px)`}],
         {duration:340, delay:70, easing:"cubic-bezier(.55,0,.75,.2)", fill:"forwards"});
       anims.push(sum);
       sum.onfinish = () => { anims.forEach(x=>x.cancel()); enter(); };
@@ -1795,7 +1796,7 @@
     } finally { pushBusy = false; pushState(); }
   }
   $("pushBtn").addEventListener("click", togglePush);
-  $("ver").textContent = "版本 v9";            // 改版時和 sw.js 的 VERSION 一起改
+  $("ver").textContent = "版本 v10";            // 改版時和 sw.js 的 VERSION 一起改
   pushState();
   document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && !pushBusy) pushState(); });
 
