@@ -66,15 +66,16 @@
   //   今天吃過扣 2、昨天吃過扣 1、前天吃過扣 0.5，3 天以上不扣；
   //   另外最近 7 天每多吃一次（第 2 次起）再扣 0.3。
   // 例：repeatPenalty(1, 3) → 1 + 0.3×2 = 1.6；repeatPenalty(10, 2) → 0.3
+  // （2026-12-22 先寫好讓建議能用；想練習可以刪掉重寫，跑 node tests/food.test.js 確認）
   function repeatPenalty(daysSince, times7) {
-    // TODO（你來寫）：照上面的規則算出來，寫完跑 node tests/food.test.js 確認
-    return 0;
+    const base = daysSince === 0 ? 2 : daysSince === 1 ? 1 : daysSince === 2 ? 0.5 : 0;
+    return base + 0.3 * Math.max(0, times7 - 1);
   }
 
   /* ---------- 最近 3 天吃了哪些類型 ---------- */
   function recentTags(meals, now) {
     const recent = { _n: 0 };
-    (meals || []).filter(r => { const d = daysAgo(r.date, now); return d >= 0 && d <= 2; })
+    (meals || []).filter(r => { const d = daysAgo(r.date, now); return !r.fromLedger && d >= 0 && d <= 2; })
       .forEach(r => { recent._n++; r.tags.forEach(t => { recent[t] = (recent[t] || 0) + 1; }); });
     return recent;
   }
@@ -113,7 +114,7 @@
     const cand = new Map();
     meals.forEach(r => {
       const k = key(r.item); if (!k) return;
-      const c = cand.get(k) || { item: r.item, n: 0, slotN: 0, hereN: 0, w: 0, last: Infinity, n7: 0, prices: [], tags: new Set(), drink: 0 };
+      const c = cand.get(k) || { item: r.item, n: 0, slotN: 0, hereN: 0, w: 0, last: Infinity, n7: 0, prices: [], tags: new Set(), drink: 0, snack: 0 };
       const d = daysAgo(r.date, now);
       c.item = r.item; c.n++;
       if (r.meal === slot) c.slotN++;
@@ -123,6 +124,7 @@
       if (d <= 6) c.n7++;
       if (r.price > 0) c.prices.push(r.price);
       if (r.meal === "飲料") c.drink++;
+      if (r.meal === "點心") c.snack++;
       r.tags.forEach(t => c.tags.add(t));
       cand.set(k, c);
     });
@@ -147,7 +149,7 @@
     };
 
     cand.forEach(c => {
-      if (MAIN.includes(slot) && c.drink / c.n >= 0.8) return;        // 正餐時間不推飲料
+      if (MAIN.includes(slot) && (c.drink + c.snack) / c.n >= 0.8) return;   // 正餐時間不推飲料、點心
       const why = [];
       if (c.hereN >= 2) why.push(`你在${place}${slot}常吃（${c.hereN} 次）`);
       else if (c.slotN >= 2) why.push(`${slot}常吃（${c.slotN} 次）`);
