@@ -10,6 +10,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script src="config.js"></script>
 <script src="food.js"></script>
+<script src="money.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <title>帳</title>
 <style>
@@ -232,9 +233,16 @@
   .chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-top:12px;line-height:1.5}
   .chk input{margin-top:3px}
   /* v12 總覽：記帳優先 */
-  .balrow{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
-  .wallet{text-align:right;flex:none}
-  .wallet b{font-size:20px;font-variant-numeric:tabular-nums}
+  /* v13：現金和帳戶各剩多少，點一下改成實際金額 */
+  .pools{display:flex;gap:8px;margin-top:12px}
+  .pools button{flex:1;min-width:0;font:inherit;text-align:left;color:var(--ink);background:var(--bg);
+    border:1px solid var(--line);border-radius:12px;padding:9px 12px;cursor:pointer}
+  .pools span{display:flex;justify-content:space-between;gap:6px;font-size:13px;color:var(--muted);white-space:nowrap}
+  .pools i{font-style:normal;font-size:12px;color:var(--accent)}
+  .pools b{display:block;margin-top:2px;font-size:20px;font-variant-numeric:tabular-nums}
+  .pools b.neg{color:var(--warn)}
+  .bal .sub{gap:4px 12px;font-size:12px}
+  .seg.inpool{margin-top:10px}
   .bigamt{margin-top:10px}
   .bigamt input{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
   .bigamt button{font-size:16px;padding:0 22px}
@@ -264,7 +272,7 @@
   dialog.sheet h2{margin:0 0 4px}
   dialog.sheet .row{display:flex;gap:8px;margin-top:10px;align-items:center}
   dialog.sheet .row > *{flex:1}
-  dialog.sheet .row > .seg{flex:none}
+  dialog.sheet .row > .seg,dialog.sheet .row > .lab{flex:none}
   dialog.sheet h2:focus{outline:none}
   dialog.sheet input,dialog.sheet select{min-width:0;font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;
     border:1px solid var(--line);background:var(--bg);color:var(--ink)}
@@ -296,14 +304,16 @@
   <div class="page on" id="page0" role="tabpanel">
     <div class="banner" id="calBanner" hidden><div id="calMsg"></div><button type="button" id="calAct" hidden>連接 Google 日曆</button></div>
     <section class="card bal">
-      <div class="balrow">
-        <div><p class="label">剩餘金額</p><p class="balance" id="balance">NT$0</p></div>
-        <div class="wallet"><p class="label">💵 錢包現金</p><b id="wallet">NT$0</b></div>
+      <p class="label">剩餘金額</p><p class="balance" id="balance">NT$0</p>
+      <div class="pools" id="pools">
+        <button type="button" data-pool="cash"><span>💵 現金<i>校正</i></span><b>NT$0</b></button>
+        <button type="button" data-pool="bank"><span>🏦 帳戶<i>校正</i></span><b>NT$0</b></button>
       </div>
+      <p class="hint" id="poolHint" hidden>以前的沒寫用什麼付，先點上面改成實際金額。</p>
       <div class="sub">
         <span>總資金 <b id="funds">NT$0</b></span>
         <span>已消費 <b id="spent">NT$0</b></span>
-        <span>已領錢 <b id="cash">NT$0</b></span>
+        <span id="fixedBox" hidden>校正 <b id="fixed">NT$0</b></span>
       </div>
     </section>
 
@@ -323,7 +333,7 @@
       <input type="text" id="expNote" class="noteIn" maxlength="30" autocomplete="off" placeholder="品項（點上面，或自己打）" aria-label="品項">
       <div class="chips2" id="expCats" aria-label="分類"></div>
       <div class="opts">
-        <div class="seg" id="expPay" aria-label="付款方式"><button type="button" data-pay="現金">💵 現金</button><button type="button" data-pay="非現金">💳 非現金</button></div>
+        <div class="seg" id="expPay" aria-label="付款方式"><button type="button" data-pay="現金">💵 現金</button><button type="button" data-pay="非現金">🏦 帳戶</button></div>
         <div class="seg" id="expDay" aria-label="哪一天"><button type="button" data-day="0">今天</button><button type="button" data-day="1">昨天</button><label id="expDateLab"><span id="expDateTxt">📅 更早</span><input type="date" id="expDate" aria-label="選日期"></label></div>
       </div>
       <p class="hint" id="expHint"></p>
@@ -344,7 +354,7 @@
     </section>
 
     <section class="card" id="moneyCard">
-      <div class="seg wide" id="moneyTab"><button type="button" data-t="in" aria-pressed="true">＋ 加資金</button><button type="button" data-t="cash" aria-pressed="false">🏧 領錢</button></div>
+      <div class="seg wide" id="moneyTab"><button type="button" data-t="in" aria-pressed="true">＋ 加資金</button><button type="button" data-t="cash" aria-pressed="false">🏧 領錢</button><button type="button" data-t="save" aria-pressed="false">🏦 存錢</button></div>
       <div id="inForm">
         <div class="add">
           <input type="text" id="inAmt" inputmode="numeric" autocomplete="off" placeholder="加多少" aria-label="增加的資金">
@@ -354,13 +364,14 @@
           <button type="button" data-q="100">+100</button><button type="button" data-q="500">+500</button>
           <button type="button" data-q="1000">+1,000</button><button type="button" data-q="5000">+5,000</button>
         </div>
+        <div class="seg inpool" id="inPool" aria-label="加到哪邊"><button type="button" data-pool="bank">🏦 加到帳戶</button><button type="button" data-pool="cash">💵 加到現金</button></div>
         <input type="text" id="inNote" class="noteIn" maxlength="20" autocomplete="off" placeholder="備註（選填，例如：薪水、零用錢）" aria-label="備註">
         <p class="hint" id="inHint"></p>
       </div>
       <div id="outForm" hidden>
-        <p class="desc">領錢只是把帳戶的錢換成現金，不算花掉；之後用現金買東西，記帳時選「💵 現金」。</p>
+        <p class="desc" id="outDesc">把帳戶的錢換成現金，不算花掉。</p>
         <div class="add">
-          <input type="text" id="outAmt" inputmode="numeric" autocomplete="off" placeholder="領多少" aria-label="領出的金額">
+          <input type="text" id="outAmt" inputmode="numeric" autocomplete="off" placeholder="領多少" aria-label="金額">
           <button type="button" id="outBtn" class="outBtn">記下領錢</button>
         </div>
         <div class="quick out" id="outQuick">
@@ -388,7 +399,7 @@
     <div class="fly" id="filtersWrap"><div class="filters" id="filters">
       <button type="button" data-f="all" aria-pressed="true">全部</button>
       <button type="button" data-f="in" aria-pressed="false">收入</button>
-      <button type="button" data-f="out" aria-pressed="false">支出</button>
+      <button type="button" data-f="exp" aria-pressed="false">支出</button>
     </div></div>
     <div id="txList"></div>
   </div>
@@ -454,18 +465,25 @@
     <div class="row"><input type="date" id="edDate" aria-label="日期"><select id="edCat" aria-label="分類"></select></div>
     <div class="row"><input type="text" id="edItem" maxlength="30" autocomplete="off" placeholder="品項" aria-label="品項"></div>
     <div class="row"><input type="text" id="edAmt" inputmode="numeric" autocomplete="off" placeholder="金額" aria-label="金額">
-      <div class="seg" id="edPay" aria-label="付款方式"><button type="button" data-pay="現金">💵 現金</button><button type="button" data-pay="非現金">💳 非現金</button></div></div>
+      <div class="seg" id="edPay" aria-label="付款方式"><button type="button" data-pay="現金">💵 現金</button><button type="button" data-pay="非現金">🏦 帳戶</button></div></div>
     <p class="hint" id="edHint"></p>
     <div class="acts"><button type="button" class="delx" id="edDel">刪除</button><button type="button" id="edCancel">取消</button><button type="button" class="ok" id="edSave">儲存</button></div>
+  </dialog>
+  <dialog class="sheet" id="fixDlg" aria-labelledby="fixTitle">
+    <h2 id="fixTitle">現在實際有多少？</h2>
+    <p class="desc">沒變的可以空著。存好後從這個金額開始加減，補記今天以前的不會再扣。</p>
+    <div class="row"><label class="lab" for="fixCash">💵 現金</label><input type="text" id="fixCash" inputmode="numeric" autocomplete="off"></div>
+    <div class="row"><label class="lab" for="fixBank">🏦 帳戶</label><input type="text" id="fixBank" inputmode="numeric" autocomplete="off"></div>
+    <p class="hint" id="fixHint"></p>
+    <div class="acts"><button type="button" id="fixCancel">取消</button><button type="button" class="ok" id="fixSave">存</button></div>
   </dialog>
   <div class="toast" id="toast" role="status"><span id="toastMsg"></span><button type="button" id="undoBtn">復原</button></div>
 </main>
 
 <script>
   /* ================= 資料 ================= */
-  // 記帳從 2026-12-01 開始：剩餘金額 = 這天以來的資金 − 消費（v12 起領錢只是換成現金，不算支出）
-  // 錢包現金 = 領的錢 − 標「現金」的消費；圖表和明細看 viewMonth 那個月（可以左右切）
-  const START = "2026-12-01";
+  // 剩餘金額 = 現金＋帳戶，兩邊怎麼算見 money.js；圖表和明細看 viewMonth 那個月（可以左右切）
+  const START = Money.START;
   const CAL = "Google Calendar";
   let expenses = [];          // 來自日曆「💰 記帳」事件，每行一筆
   let calLoaded = false;
@@ -473,7 +491,7 @@
   const catColor = {"餐飲":"--c1","交通":"--c2","購物":"--c3","娛樂":"--c4","生活":"--c5","領錢":"--c6","其他":"--c7"};
   const POOL = ["--c7","--c3","--c5","--c2","--c4","--c1"];
 
-  // 你自己輸入的收入（in）與領錢（cash）：存在這支手機
+  // 你自己輸入的資金（in）、領錢（cash）、存錢（save）、校正（fix）：先存在這支手機，再存到日曆
   const LOCAL = "zhang-tx-v1";
   let userTx = [];
   try { const v = JSON.parse(localStorage.getItem(LOCAL)); if(Array.isArray(v)) userTx = v; } catch(e) {}
@@ -485,6 +503,7 @@
   /* ================= 工具 ================= */
   const $ = id => document.getElementById(id);
   const fmt = n => "NT$" + Math.round(n).toLocaleString("zh-TW");
+  const signed = n => (n < 0 ? "−" : "") + fmt(Math.abs(n));
   const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   function colorOf(cat){
     if(!catColor[cat]) catColor[cat] = POOL[Object.keys(catColor).length % POOL.length];
@@ -510,11 +529,10 @@
   // m = true：只算本月；不帶參數：從開始記帳到現在
   const pick = (arr, m) => m ? arr.filter(x=>inMonth(x.date)) : arr.filter(x=>x.date >= START);
   const sumIn   = m => pick(userTx.filter(t=>t.type==="in"), m).reduce((s,t)=>s+t.amt,0);
-  const sumCash = m => pick(userTx.filter(t=>t.type==="cash"), m).reduce((s,t)=>s+t.amt,0);
   const sumExp  = m => pick(expenses, m).reduce((s,e)=>s+e.amt,0);
   const outTotal = m => sumExp(m);
-  // 錢包裡的現金：領的錢 − 付現金的消費（舊的沒標付款方式，不算）
-  const walletCash = () => sumCash() - pick(expenses).filter(e => e.pay === "現金").reduce((s,e)=>s+e.amt,0);
+  // 現金（cash）或帳戶（bank）剩多少
+  const poolBal = pool => Money.balance(expenses, userTx, pool);
 
   // 圖表用：各分類支出
   function totals(){
@@ -686,11 +704,15 @@
   let filter = "all", newKey = null;
   const WD = ["日","一","二","三","四","五","六"];
 
+  // 現金和帳戶互換、校正：不算收入也不算支出
+  const MOVES = {cash: {glyph:"領", sub:"領錢 · 帳戶 → 現金"}, save: {glyph:"存", sub:"存錢 · 現金 → 帳戶"}, fix: {glyph:"校", sub:"改成實際金額"}};
+  const payName = p => p === "非現金" ? "帳戶" : p;
+  const fundName = t => t.type === "fix" ? "校正" + t.note : t.note;
   function allTx(){
     const ex = pick(expenses, true).map(e=>({key:"e"+e.key, kind:"exp", date:e.date, amt:e.amt, title:e.desc,
-      sub:[e.cat, e.pay, e.src].filter(Boolean).join(" · "), cat:e.cat, ekey:e.key, order:0}));
-    const us = pick(userTx, true).map(t=>({key:"u"+t.id, id:t.id, kind:t.type, date:t.date, amt:t.amt, title:t.note,
-      sub: (t.type==="in" ? "收入 · 手動輸入" : "領錢 · 現金") + (t.s ? "" : " · 還沒存到日曆"), cat: t.type==="in" ? null : "領錢", order:t.id}));
+      sub:[e.cat, payName(e.pay), e.src].filter(Boolean).join(" · "), cat:e.cat, ekey:e.key, order:0}));
+    const us = pick(userTx, true).map(t=>({key:"u"+t.id, id:t.id, kind:t.type, date:t.date, amt:t.amt, title:fundName(t),
+      sub: (t.type==="in" ? "收入 · " + Money.NAMES[Money.poolOf(t)] : MOVES[t.type].sub) + (t.s ? "" : " · 還沒存到日曆"), cat: t.type==="in" ? null : "領錢", order:t.id}));
     return [...ex, ...us].sort((a,b)=> b.date.localeCompare(a.date) || b.order-a.order);
   }
 
@@ -759,20 +781,20 @@
     $("sBal").textContent = (bal<0?"−":"") + fmt(Math.abs(bal));
     $("sBal").style.color = bal<0 ? "var(--warn)" : "";
 
-    const list = allTx().filter(t => filter==="all" || (filter==="in" ? t.kind==="in" : t.kind!=="in"));
+    const list = allTx().filter(t => filter==="all" || t.kind===filter);
     if(!list.length){ $("txList").innerHTML = `<div class="fly"><div class="empty">這個月還沒有符合的紀錄</div></div>`;
       armFly([...$("txList").children], animate, delay); return; }
     const days = {};
     list.forEach(t => (days[t.date] = days[t.date] || []).push(t));
     $("txList").innerHTML = Object.keys(days).sort().reverse().map(d=>{
       const items = days[d], dt = new Date(d+"T00:00:00");
-      const net = items.reduce((s,t)=>s + (t.kind==="in" ? t.amt : -t.amt), 0);
+      const net = items.reduce((s,t)=>s + (t.kind==="in" ? t.amt : t.kind==="exp" ? -t.amt : 0), 0);
       const rows = items.map(t=>{
         let bg, fg, glyph;
         if(t.kind==="in"){ bg = css("--accent"); glyph = "入"; }
-        else { bg = colorOf(t.cat); glyph = t.kind==="cash" ? "領" : esc([...t.cat][0] || "?"); }
+        else { bg = colorOf(t.cat); glyph = MOVES[t.kind] ? MOVES[t.kind].glyph : esc([...t.cat][0] || "?"); }
         fg = textOn(bg);
-        const sign = t.kind==="in" ? "+" : "−";
+        const sign = t.kind==="in" ? "+" : t.kind==="exp" ? "−" : "";
         const del = t.kind==="exp"
           ? `<span class="go" aria-hidden="true">›</span>`
           : `<button type="button" class="del" data-id="${t.id}" aria-label="刪除這筆 ${fmt(t.amt)}">×</button>`;
@@ -780,7 +802,7 @@
         return `<div class="tx${t.key===newKey?" new":""}"${edit}>
           <span class="ico" style="background:${bg};color:${fg}">${glyph}</span>
           <span class="tt"><div class="a">${esc(t.title)}</div><div class="b">${esc(t.sub)}</div></span>
-          <span class="amt ${t.kind==="in"?"in":"outv"}">${sign}${fmt(t.amt)}</span>
+          <span class="amt ${t.kind==="in"?"in":t.kind==="exp"?"outv":""}">${sign}${fmt(t.amt)}</span>
           ${del}
         </div>`;
       }).join("");
@@ -815,12 +837,19 @@
   });
 
   /* ================= 重新整理畫面 ================= */
+  function paintPool(pool, bal){
+    const b = $("pools").querySelector(`[data-pool="${pool}"]`), n = b.querySelector("b");
+    n.textContent = signed(bal); n.classList.toggle("neg", bal < 0);
+    b.setAttribute("aria-label", `${Money.NAMES[pool]}剩 ${signed(bal)}，點一下改成實際金額`);
+  }
   function refresh(animate, replayChart){
-    setBalance(sumIn() - outTotal(), animate);
+    const cash = poolBal("cash"), bank = poolBal("bank"), off = cash + bank - (sumIn() - outTotal());
+    setBalance(cash + bank, animate);
+    paintPool("cash", cash); paintPool("bank", bank);
+    $("poolHint").hidden = !calLoaded || userTx.some(t => t.type === "fix");
     $("funds").textContent = fmt(sumIn());
     $("spent").textContent = fmt(sumExp());
-    $("cash").textContent = fmt(sumCash());
-    const w = walletCash(); $("wallet").textContent = (w<0?"−":"") + fmt(Math.abs(w));
+    $("fixedBox").hidden = !off; $("fixed").textContent = (off > 0 ? "+" : "") + signed(off);   // 總資金 − 已消費 ＋ 校正 = 剩餘金額
     paintMonth();
     drawCharts();
     if(inView) (replayChart ? play() : showStatic()); else resetHidden();
@@ -830,13 +859,14 @@
   /* ================= 輸入：增加資金／領錢 ================= */
   function showHint(id, html, err){ const h=$(id); h.innerHTML = html; h.className = err ? "hint err" : "hint"; }
 
-  function bindEntry({amt, note, btn, quick, hint, type, defNote, verb, setQuick}){
+  // what()：按下去那時要記成哪一種
+  function bindEntry({amt, note, btn, quick, hint, what, setQuick}){
     function submit(){
       const inp = $(amt), v = parseAmt(inp.value);
       if(!Number.isFinite(v) || v <= 0){ inp.classList.add("bad"); showHint(hint, "請輸入大於 0 的金額", true); inp.focus(); return; }
       if(v > 10000000){ inp.classList.add("bad"); showHint(hint, "金額太大了，請再確認一次", true); return; }
-      const n = $(note).value.trim() || defNote, id = Date.now();
-      userTx.push({id, type, date: todayISO(), amt:v, note:n});   // 先記在手機，接著存到日曆
+      const {type, pool, defNote, verb} = what(), n = $(note).value.trim() || defNote, id = Date.now();
+      userTx.push({id, type, date: todayISO(), amt:v, note:n, ...(pool && {pool})});   // 先記在手機，接著存到日曆
       newKey = "u"+id; save(); pushFunds();
       inp.value = ""; $(note).value = ""; inp.classList.remove("bad");
       showHint(hint, `已${verb} ${fmt(v)}（${esc(n)}）・<a data-go="1">看收支明細</a>`);
@@ -856,8 +886,9 @@
     });
     $(hint).addEventListener("click", e=>{ if(e.target.closest("[data-go]")) goPage(1); });
   }
-  bindEntry({amt:"inAmt", note:"inNote", btn:"inBtn", quick:"inQuick", hint:"inHint", type:"in", defNote:"增加資金", verb:"加入"});
-  bindEntry({amt:"outAmt", note:"outNote", btn:"outBtn", quick:"outQuick", hint:"outHint", type:"cash", defNote:"領錢", verb:"記下領錢", setQuick:true});
+  bindEntry({amt:"inAmt", note:"inNote", btn:"inBtn", quick:"inQuick", hint:"inHint",
+    what: () => ({type:"in", pool:inPool, defNote:"增加資金", verb:"加到" + Money.NAMES[inPool]})});
+  bindEntry({amt:"outAmt", note:"outNote", btn:"outBtn", quick:"outQuick", hint:"outHint", setQuick:true, what: () => moving});
 
   /* ================= 刪除（可復原） ================= */
   let lastDeleted = null, toastTimer = 0;
@@ -867,7 +898,7 @@
     lastDeleted = {item: userTx[i], index: i}; lastExpDel = null;
     if(userTx[i].s){ delQueue.push({id, date: userTx[i].date}); saveDel(); }   // 已在日曆上：記下來，存的時候從日曆刪掉
     userTx.splice(i,1); save(); refresh(true); pushFunds();
-    $("toastMsg").textContent = `已刪除 ${lastDeleted.item.note} ${fmt(lastDeleted.item.amt)}`;
+    $("toastMsg").textContent = `已刪除 ${fundName(lastDeleted.item)} ${fmt(lastDeleted.item.amt)}`;
     $("undoBtn").textContent = "復原";
     $("toast").classList.add("on");
     clearTimeout(toastTimer); toastTimer = setTimeout(()=>$("toast").classList.remove("on"), 5000);
@@ -1076,7 +1107,7 @@
 
   /* ================= 讀取 Google 日曆（只讀） ================= */
   // 「[分類] 商家 品項 金額（付款方式，編號）」
-  const LINE = /^[\[【]([^\]】]+)[\]】]\s*(.+?)\s*(?:NT\$|NTD|\$)?\s*([\d,]+(?:\.\d+)?)\s*元?\s*(?:[（(]([^）)]*)[）)])?\s*$/;
+  const LINE = Money.LINE;
   function toText(html){
     const h = String(html).replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li)>/gi, "\n");
     return new DOMParser().parseFromString(h, "text/html").body.textContent || "";
@@ -1090,15 +1121,9 @@
       const date = String((ev.start && (ev.start.date || ev.start.dateTime)) || "").slice(0,10);
       if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
       toText(ev.description || "").split(/\n+/).map(l=>l.replace(/^[\s•・\-*]+/,"").trim()).filter(Boolean).forEach((line,i)=>{
-        const m = line.match(LINE);
-        if(!m){ bad++; return; }
-        const parts = (m[4] || "").split(/[，,]/).map(x=>x.trim()).filter(Boolean);
-        const amt = Math.round(Number(m[3].replace(/,/g,"")));
-        if(!(amt > 0)) return;            // 例如「晚餐 NT$0（自己煮）」：不算錢，也不算讀不懂
-        // 括號裡：付款方式（現金／非現金…）和來源（手動記帳、飲食紀錄）；舊的只有來源
-        const payW = parts.find(x => /^(現金|非現金|刷卡|信用卡|轉帳|悠遊卡|行動支付)$/.test(x)) || "";
-        list.push({key: `${ev.id}-${i}`, ev: ev.id, line, cat: m[1].trim(), date, desc: m[2].trim(), amt, payW,
-                   pay: payW === "現金" ? "現金" : payW ? "非現金" : "", src: parts.filter(x => x !== payW).join("，")});
+        const x = Money.parseExpense(line);
+        if(!x){ bad++; return; }
+        if(x.amt > 0) list.push({key: `${ev.id}-${i}`, ev: ev.id, line, date, ...x});   // 「晚餐 NT$0（自己煮）」：不算錢，也不算讀不懂
       });
     });
     return {list, bad};
@@ -1117,7 +1142,7 @@
   const EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events";
   const SCOPE = "https://www.googleapis.com/auth/calendar.readonly " + EVENTS_SCOPE;
   const CAL_CACHE = "zhang-cal-cache-v1", SIGNED = "zhang-signed", TOKEN = "zhang-token", HINT = "zhang-hint";
-  let token = null, tokenExp = 0, canWrite = false, tokenClient = null, firstLoad = true, fetching = false;
+  let token = null, tokenExp = 0, canWrite = false, tokenClient = null, firstLoad = true;
   let pending = null;          // 登入完成後要接著做的事（例如記下消費）
 
   // 登入憑證存在手機裡：App 關掉再打開，1 小時內不用重新登入（只能讀寫日曆事件）
@@ -1170,7 +1195,8 @@
   }
 
   function onAuthError(type){
-    if(pending){ pending = null; showHint("expHint", "沒有登入成功，這筆還沒記下，請再按一次「記下」。", true); foodAuthFail(); }
+    if(pending){ pending = null; showHint("expHint", "沒有登入成功，這筆還沒記下，請再按一次「記下」。", true);
+      if($("fixDlg").open) showHint("fixHint", "沒有登入成功，還沒改，請再按一次「存」。", true); foodAuthFail(); }
     $("calBanner").classList.remove("soft");
     if(type === "popup_failed_to_open"){ setSync("err","登入視窗被擋"); banner("瀏覽器擋住了 Google 登入視窗，請允許這個網站開啟彈出視窗後再試一次。", "連接 Google 日曆"); }
     else if(type === "popup_closed"){ setSync("err","尚未登入"); banner("登入視窗被關掉了，要讀日曆請再連接一次。", "連接 Google 日曆"); }
@@ -1194,8 +1220,13 @@
     return true;
   }
 
-  async function fetchCal(){
-    if(fetching) return; fetching = true;
+  // 重新讀日曆，讀到了回傳 true。正在讀的時候又叫，就等讀完再讀一次：剛寫進去的東西，正在跑的那次不一定看得到
+  let reading = null, again = null;
+  function fetchCal(){
+    if(!reading) return reading = readCal().finally(() => { reading = null; });
+    return again || (again = reading.then(() => { again = null; return fetchCal(); }));
+  }
+  async function readCal(){
     setSync("loading","讀取日曆中…");
     const now = new Date(), end = new Date(now.getFullYear(), now.getMonth()+1, 1);
     const [y,m,d] = START.split("-").map(Number);
@@ -1203,7 +1234,7 @@
                   singleEvents: "true", orderBy: "startTime", maxResults: "250"};
     try {
       const got = {};
-      for(const q of ["記帳", FUNDS_WORD, FOOD_WORD]){  // 消費（💰 記帳）、資金／領錢（💵 收支紀錄）、飲食（🍽️ 飲食紀錄）
+      for(const q of ["記帳", FUNDS_WORD, FOOD_WORD]){  // 消費（💰 記帳）、收支（💵 收支紀錄）、飲食（🍽️ 飲食紀錄）
         let items = [], pageToken = "";
         for(let page = 0; page < 8; page++){
           const qs = new URLSearchParams(pageToken ? {...base, q, pageToken} : {...base, q});
@@ -1235,7 +1266,7 @@
       const pend = pendingCount();
       if(pend){
         $("calBanner").classList.remove("soft");
-        banner(`有 ${pend} 筆資金／領錢還沒存到日曆，點一下存進去。`, "存到日曆");
+        banner(`有 ${pend} 筆收支還沒存到日曆，點一下存進去。`, "存到日曆");
       } else {
         banner(unparsed ? `日曆裡有 ${unparsed} 行記帳格式讀不懂，沒有算進去。` : "");
         $("calBanner").classList.toggle("soft", !!unparsed);
@@ -1243,13 +1274,14 @@
       refresh(!firstLoad, firstLoad); firstLoad = false;
       setTimeout(() => syncAuto(false), 0);                  // 吃什麼頁的主動提醒（有在節流）
       if(pend && canWrite && token && Date.now() < tokenExp) setTimeout(syncFunds, 0);   // 能寫就自動補存
+      return true;
     } catch(e) {
       setSync("err", navigator.onLine ? "連不上日曆" : "離線中");
       banner(expenses.length ? "暫時連不上 Google 日曆，先顯示上次讀到的消費。" : "暫時連不上 Google 日曆，請確認網路後再試。", "重新讀取");
-    } finally { fetching = false; }
+    }
   }
 
-  // 有資金／領錢還沒存到日曆：點一下就存（要能寫日曆）；不然就是重新讀取
+  // 有收支還沒存到日曆：點一下就存（要能寫日曆）；不然就是重新讀取
   const syncClick = () => pendingCount() ? pushFunds() : connect();
   $("sync").addEventListener("click", syncClick);
   $("calAct").addEventListener("click", syncClick);
@@ -1340,7 +1372,7 @@
         const when = date === todayISO() ? "" : `（記在 ${+date.slice(5, 7)}/${+date.slice(8)}）`;
         expDayOff = 0; expCustom = ""; paintExpForm();              // 記完回到今天，免得忘了還停在昨天
         autoAt = 0;                                                // 記了一餐：讀完日曆馬上重排「沒記才提醒」
-        showHint("expHint", `已記下 ${esc(item)} ${fmt(amt)}・${pay}${when}・<a data-go="1">看收支明細</a>`);
+        showHint("expHint", `已記下 ${esc(item)} ${fmt(amt)}・${payName(pay)}${when}・<a data-go="1">看收支明細</a>`);
         fetchCal();
       } catch(e) {
         const msg = e.message === "auth" ? "Google 登入過期了，請再按一次「記下」。"
@@ -1355,40 +1387,77 @@
   }
   $("expBtn").addEventListener("click", submitExpense);
   paintExpForm();
+  // 領錢和存錢用同一張表單，只換字
+  const MOVING = {
+    cash: {type:"cash", defNote:"領錢", verb:"記下領錢", desc:"把帳戶的錢換成現金，不算花掉。", ask:"領多少", eg:"例如：ATM、郵局"},
+    save: {type:"save", defNote:"存錢", verb:"記下存錢", desc:"把現金存回帳戶，不算花掉。", ask:"存多少", eg:"例如：郵局"}};
+  let moving = MOVING.cash;
   $("moneyTab").addEventListener("click", e => {
     const b = e.target.closest("button[data-t]"); if(!b) return;
     document.querySelectorAll("#moneyTab button").forEach(x => x.setAttribute("aria-pressed", x === b));
-    $("inForm").hidden = b.dataset.t === "cash"; $("outForm").hidden = b.dataset.t !== "cash";
+    const m = MOVING[b.dataset.t];
+    $("inForm").hidden = !!m; $("outForm").hidden = !m;
+    if(!m) return;
+    moving = m; $("outDesc").textContent = m.desc; $("outBtn").textContent = m.verb; showHint("outHint", "");
+    $("outAmt").placeholder = m.ask; $("outNote").placeholder = `備註（選填，${m.eg}）`;
+  });
+  // 資金加到哪邊：記住上次選的
+  let inPool = (() => { try { return localStorage.getItem("zhang-pool-v1") === "cash" ? "cash" : "bank"; } catch(e) { return "bank"; } })();
+  const paintInPool = () => document.querySelectorAll("#inPool button").forEach(b => b.setAttribute("aria-pressed", b.dataset.pool === inPool));
+  $("inPool").addEventListener("click", e => { const b = e.target.closest("button[data-pool]"); if(!b) return;
+    inPool = b.dataset.pool; try { localStorage.setItem("zhang-pool-v1", inPool); } catch(_) {} paintInPool(); });
+  paintInPool();
+
+  /* ================= 校正：把現金、帳戶改成實際金額 ================= */
+  const FIX_IN = {cash: "fixCash", bank: "fixBank"};
+  $("pools").addEventListener("click", e => {
+    const b = e.target.closest("button[data-pool]"); if(!b) return;
+    Object.entries(FIX_IN).forEach(([pool, id]) => { $(id).value = ""; $(id).placeholder = "現在算 " + signed(poolBal(pool)); });
+    showHint("fixHint", ""); $("fixDlg").showModal(); $(FIX_IN[b.dataset.pool]).focus();
+  });
+  Object.values(FIX_IN).forEach(id => {
+    $(id).addEventListener("input", e => { const raw = e.target.value.replace(/[^\d]/g, ""); e.target.value = raw ? Number(raw).toLocaleString("zh-TW") : ""; showHint("fixHint", ""); });
+    $(id).addEventListener("keydown", e => { if(e.key === "Enter"){ e.preventDefault(); $("fixSave").click(); } });
+  });
+  $("fixCancel").addEventListener("click", () => $("fixDlg").close());
+  $("fixSave").addEventListener("click", () => {
+    if(saving) return;
+    const want = Object.entries(FIX_IN).filter(([, id]) => $(id).value).map(([pool, id]) => ({pool, amt: parseAmt($(id).value)}));
+    if(!want.length){ showHint("fixHint", "先填一個實際的金額", true); return; }
+    if(want.some(w => !(w.amt >= 0 && w.amt <= 10000000))){ showHint("fixHint", "金額太大了，請再確認一次", true); return; }
+    const run = async () => {
+      saving = true; $("fixSave").disabled = true; showHint("fixHint", "寫入日曆中…");
+      try {
+        // 先讀最新的：剛在一窗記的也要算進「當天」，不然等它同步過來會再扣一次
+        if(!await fetchCal()) throw new Error("讀不到日曆，還沒改，請再按一次");
+        const at = Date.now(), date = todayISO();
+        const add = want.filter(w => w.amt !== poolBal(w.pool)).map((w, i) => Money.makeFix(expenses, userTx, w.pool, w.amt, date, at + i));
+        if(add.length){ userTx.push(...add); save(); refresh(true); await syncFunds(); }
+        $("fixDlg").close(); lastDeleted = null; lastExpDel = null;
+        showToast(want.map(w => `${Money.NAMES[w.pool]}改成 ${fmt(w.amt)}`).join("、"));
+      } catch(err) { showHint("fixHint", esc(err.message), true); }
+      finally { saving = false; $("fixSave").disabled = false; }
+    };
+    if(!connect(run, true) && !pending) showHint("fixHint", "現在連不上 Google，還沒改。", true);
+    else if(pending) showHint("fixHint", "登入 Google 中…");
   });
   $("expAmt").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); submitExpense(); } });
   $("expNote").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); $("expAmt").focus(); } });
   $("expHint").addEventListener("click", e=>{ if(e.target.closest("[data-go]")) goPage(1); });
 
-  /* ================= 資金／領錢存在日曆：每天一個「💵 收支紀錄」事件 ================= */
-  // 每行一筆：「[資金] 薪水 NT$5,000（#1733812345678）」「[領錢] ATM NT$1,000（#…）」，# 後面是這筆的編號
+  /* ================= 資金、領錢、存錢、校正存在日曆：每天一個「💵 收支紀錄」事件 ================= */
+  // 每行一筆，格式見 money.js；# 後面是這筆的編號
   // 手機裡先記著（沒存到日曆的沒有 s 標記），登入能寫日曆時再存上去；要刪的編號記在 DEL 裡，存的時候一起刪
   const FUNDS_WORD = "收支紀錄", DEL = "zhang-del-v1";
-  const FUNDS_CAT = {in: "資金", cash: "領錢"};
   let delQueue = [];
   try { const v = JSON.parse(localStorage.getItem(DEL)); if(Array.isArray(v)) delQueue = v; } catch(e) {}
   const saveDel = () => { try { localStorage.setItem(DEL, JSON.stringify(delQueue)); } catch(e) {} };
   const pendingCount = () => userTx.filter(t => !t.s).length + delQueue.length;
   const isFundsEv = ev => ev.status !== "cancelled" && String(ev.summary || "").includes(FUNDS_WORD);
-  const cleanNote = t => String(t).replace(/[\[\]【】（）()#\n]/g, " ").replace(/\s+/g, " ").trim() || "（無備註）";
-  const fundsLine = t => `[${FUNDS_CAT[t.type]}] ${cleanNote(t.note)} ${nt(t.amt)}（#${t.id}）`;
+  const linesOf = text => String(text).split(/\n+/).map(l => l.trim()).filter(Boolean);
 
-  function parseFundsText(text, date){
-    const out = [];
-    String(text).split(/\n+/).map(l => l.trim()).filter(Boolean).forEach(line => {
-      const m = line.match(LINE); if(!m) return;
-      const type = m[1].trim() === "資金" ? "in" : m[1].trim() === "領錢" ? "cash" : null; if(!type) return;
-      const idm = String(m[4] || "").match(/#(\d+)/), amt = Math.round(Number(m[3].replace(/,/g, "")));
-      if(!(amt > 0)) return;
-      out.push({id: idm ? Number(idm[1]) : Number(date.replace(/-/g, "")) * 1000 + out.length, type, date, amt,
-                note: m[2].trim(), s: 1, line});
-    });
-    return out;
-  }
+  const parseFundsText = (text, date) => linesOf(text).map((line, n) => Money.parseFund(line, date, n))
+    .filter(Boolean).map(t => ({...t, s: 1}));
   function parseFunds(items){
     const list = [];
     (items || []).filter(isFundsEv).forEach(ev => {
@@ -1411,13 +1480,12 @@
     const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
     const qs = new URLSearchParams({timeMin: rfc(d0), timeMax: rfc(d1), q: FUNDS_WORD, singleEvents: "true", maxResults: "50"});
     const ev = ((await calFetch(CAL_API + "?" + qs)).items || []).find(e => isFundsEv(e) && e.start && e.start.date === date);
-    const keep = ev ? parseFundsText(toText(ev.description || ""), date).filter(t => !removeIds.has(t.id)) : [];
-    const have = new Set(keep.map(t => t.id));
-    const rows = keep.map(t => t.line).concat(add.filter(t => !have.has(t.id)).map(fundsLine));
-    const all = parseFundsText(rows.join("\n"), date);
-    const inS = all.filter(t => t.type === "in").reduce((s, t) => s + t.amt, 0);
-    const cashS = all.filter(t => t.type === "cash").reduce((s, t) => s + t.amt, 0);
-    const title = "💵 " + FUNDS_WORD + " " + [inS && `資金 ${nt(inS)}`, cashS && `領錢 ${nt(cashS)}`].filter(Boolean).join("・");
+    // 只拿掉要刪的，讀不懂的行也照樣留著
+    const keep = linesOf(ev ? toText(ev.description || "") : "").map((line, n) => ({line, id: (Money.parseFund(line, date, n) || {}).id}))
+      .filter(x => !removeIds.has(x.id));
+    const have = new Set(keep.map(x => x.id));
+    const rows = keep.map(x => x.line).concat(add.filter(t => !have.has(t.id)).map(Money.fundLine));
+    const title = "💵 " + FUNDS_WORD + " " + Money.fundTitle(parseFundsText(rows.join("\n"), date));
     if(ev && !rows.length) return calFetch(`${CAL_API}/${encodeURIComponent(ev.id)}`, {method: "DELETE"});
     if(ev) return calFetch(`${CAL_API}/${encodeURIComponent(ev.id)}`, {method: "PATCH",
       body: JSON.stringify({summary: title, description: rows.join("\n")})});
@@ -1444,8 +1512,8 @@
     if(failed){
       if(/insufficient|scope|permission/i.test(failed)) canWrite = false;
       $("calBanner").classList.remove("soft");
-      banner(failed === "auth" ? "Google 登入過期了，資金／領錢還沒存到日曆，點一下重新連接。"
-        : "資金／領錢存到日曆失敗：" + String(failed).slice(0, 80), "存到日曆");
+      banner(failed === "auth" ? "Google 登入過期了，剛才的收支還沒存到日曆，點一下重新連接。"
+        : "收支存到日曆失敗：" + String(failed).slice(0, 80), "存到日曆");
       return;
     }
     fetchCal();
@@ -1919,7 +1987,7 @@
   setInterval(() => { if(cur === 2 && !document.hidden) renderFood(); }, 60*1000);   // 時段、餐費跟著時間更新
   document.addEventListener("visibilitychange", () => { if(!document.hidden && cur === 2) locate(false); });
 
-  $("ver").textContent = "版本 v12";            // 改版時和 sw.js 的 VERSION 一起改
+  $("ver").textContent = "版本 v13";            // 改版時和 sw.js 的 VERSION 一起改
   // v12 拿掉定時推播（改用一窗的「沒記才提醒」）：之前開過的訂閱順手取消
   if("serviceWorker" in navigator && "PushManager" in window && location.protocol === "https:")
     navigator.serviceWorker.ready.then(r => r.pushManager.getSubscription()).then(s => s && s.unsubscribe()).catch(()=>{});
